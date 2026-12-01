@@ -39,6 +39,25 @@ class ApiTest {
         assertEquals("application/json", r.header("Accept"))
     }
 
+    /**
+     * Input carries this device's label, as a resize does, and only a label [Label.of] would
+     * give: a name of its own making never leaves the client, and nothing is sent.
+     */
+    @Test
+    fun inputCarriesTheLabelAndRefusesOneLabelDoesNotGive() {
+        answer = { Response(204, ByteArray(0), emptyMap()) }
+        api().type("alice-laptop/work/0.0", "ls", client = "Pixel 9")
+        api().key("alice-laptop/work/0.0", "Enter", client = "Pixel 9")
+        api().mouse("alice-laptop/work/0.0", "left", 5, 3, client = "Pixel 9")
+        for (body in seen.map { String(it.body) }) assertTrue(body, body.contains("\"client\":\"Pixel 9\""))
+        for (bad in listOf("  Pixel 9", "Pixel\u00079", "A".repeat(40), "")) {
+            assertThrows(IllegalArgumentException::class.java) { api().type("alice-laptop/work/0.0", "ls", client = bad) }
+            assertThrows(IllegalArgumentException::class.java) { api().key("alice-laptop/work/0.0", "Enter", client = bad) }
+            assertThrows(IllegalArgumentException::class.java) { api().mouse("alice-laptop/work/0.0", "left", 5, 3, client = bad) }
+        }
+        assertEquals(3, seen.size)
+    }
+
     @Test
     fun splitAndNewSessionSendTheirBodiesAndTakeThePaneBack() {
         answer = { json(201, """{"pane":{"host":"alice-laptop","address":"alice-laptop/work/0.1","session":"work","window_index":0,"pane_index":1,"pane_id":"%5","mode":"write","title":"test-pane","command":"bash"}}""") }
