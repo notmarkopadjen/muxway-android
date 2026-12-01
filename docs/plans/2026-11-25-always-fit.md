@@ -210,10 +210,13 @@ Deviations:
 
 ## Test run
 
-The full suite without the UI run, **380 tests, 0 failed**, on `952d04c`
+The full suite without the UI run, **381 tests, 0 failed**, on `4395737`
 against a hub built from the core's `main` with #356 in it
-([#122](https://github.com/notmarkopadjen/muxway-android/issues/122),
-`20261201-181019-8e02f7e`); the secret search found nothing. The run
-before the merge is [#120](https://github.com/notmarkopadjen/muxway-android/issues/120).
+([#123](https://github.com/notmarkopadjen/muxway-android/issues/123),
+`20261201-184700-4395737`); the secret search found nothing. Before
+this page and its test, the same suite passed 380 on `952d04c`
+([#122](https://github.com/notmarkopadjen/muxway-android/issues/122)),
+and before the merge with `main` on `9d3cda3`
+([#120](https://github.com/notmarkopadjen/muxway-android/issues/120)).
 This machine has no `adb` and no emulator, so the instrumented steps
 wait for a device (`ui-skipped.txt`), as the pull request says.
