@@ -233,8 +233,10 @@ flowchart LR
   size. **A window keeps the size it was given**: leaving the view hands
   nothing back, so a session carries the size it is being shown at and
   coming back finds it as it was. `fit: auto` gives a window back to
-  tmux and no client sends it. A pane you may not write is drawn scaled
-  instead, since nothing may size it. The header shows the size. The
+  tmux, and the app sends it only for the pane of a tile closed or
+  minimised while the view stays open, never on the way out. A pane you
+  may not write is drawn scaled instead, since nothing may size it. The
+  header shows the size. The
   person at the host sees the change, as with any terminal that attaches.
   While the on-screen keyboard is
   up the tile is half its height, so the host keeps its size until the
@@ -299,8 +301,8 @@ flowchart LR
   resized without the zoom is unzoomed by the host and the pane keeps
   its share, half the width beside one neighbour, and reads *held*. A pane that
   **gives way to another** in the view keeps the size it was given and is
-  not sized again when it comes back at that size; every pane the view
-  sized is given back when the view is left.
+  not sized again when it comes back at that size; the panes the view
+  sized keep their size when the view is left.
 - **Width.** In a pane nothing may size, rows are shown at the pane's own width, as tmux
   shows them, and the font is sized so that width fits the tile, never
   larger than the **text** setting. A 96-column pane on a phone comes out
