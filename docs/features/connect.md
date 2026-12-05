@@ -91,6 +91,7 @@ for.
 | a file opens with | What a tap on a file's name does: `preview` (the file sheet, the default), `cat` (types `cat -- 'name'` and Enter), `command` (types the person's own command, `{}` standing for the quoted name, the name after it without one). |
 | watch and notifications | Follow the panes of every hub in the background: a notification when one waits, the board to a paired watch (see [notifications](notifications.md) and [the watch](watch.md)). Off by default. |
 | notification text | Send what a pane said to the notification shade and the watch, not only its kind and name. Off by default. |
+| speak | Say in the headset what a pane needs when it starts to wait, with a toggle per kind and one for the phone's loudspeaker (see [the ear](ear.md)). Needs watch and notifications. Off by default. |
 
 **save settings** keeps them and returns to the panes. **help** beside
 it opens the help sheet: every gesture and key of the list, the strip,

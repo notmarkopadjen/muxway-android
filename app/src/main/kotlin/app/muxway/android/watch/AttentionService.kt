@@ -13,6 +13,7 @@ import app.muxway.android.protocol.Board
 import app.muxway.android.protocol.Keys
 import app.muxway.android.protocol.Lens
 import app.muxway.android.protocol.Pane
+import app.muxway.android.protocol.Speech
 import app.muxway.android.protocol.WatchGate
 import app.muxway.android.store.Settings
 import app.muxway.android.store.SettingsStore
@@ -29,7 +30,8 @@ import java.util.concurrent.ConcurrentHashMap
 /**
  * Follows the panes while the app is closed: one long poll per hub on its events, a listing
  * after each answer, the board of every hub's panes to the watch and a notification per pane
- * that waits. Runs while the watch setting is on and a token is stored for any hub.
+ * that waits; with the speak setting, the ear says what starts to wait. Runs while the watch
+ * setting is on and a token is stored for any hub.
  */
 class AttentionService : Service() {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -37,6 +39,11 @@ class AttentionService : Service() {
     private lateinit var bridge: WatchBridge
     private var job: Job? = null
     private var board: Board = Board.EMPTY
+
+    /** The ear, while the speak setting is on; what it last saw waiting, and the hubs listed once. */
+    private var speaker: Speaker? = null
+    private var seen: Map<String, Speech.Seen> = emptyMap()
+    private val heard = HashSet<String>()
     @Volatile private var panes: List<Pane> = emptyList()
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -59,6 +66,10 @@ class AttentionService : Service() {
             answer(intent.getStringExtra(EXTRA_PANE).orEmpty(), intent.getStringExtra(EXTRA_CHOICE).orEmpty())
             return START_STICKY
         }
+        if (intent?.action == ACTION_HUSH) {
+            speaker?.hush()
+            return START_STICKY
+        }
         val vault = Vault(this)
         apis.clear()
         for (h in settings.hubs) vault.token(h.id)?.let { apis[h.id] = Api(h.url, it, "muxway-android/" + BuildConfig.VERSION_NAME) }
@@ -68,6 +79,7 @@ class AttentionService : Service() {
         }
         ServiceCompat.startForeground(this, Notifier.SUMMARY_ID, notifier.summary(null, "connecting"), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         job?.cancel()
+        listen(settings.speak)
         gate = WatchGate({ hub -> apis[hub] ?: apis.values.firstOrNull() }, { panes }, { store.load().watchAnswer })
         byHub.clear()
         job = scope.launch {
@@ -95,6 +107,32 @@ class AttentionService : Service() {
         }
     }
 
+    /** The ear on or off with its setting; it keeps what it saw across a restart of the polls. */
+    @Synchronized
+    private fun listen(on: Boolean) {
+        notifier.hush = on
+        if (on) {
+            if (speaker == null) speaker = Speaker(this)
+            return
+        }
+        speaker?.close()
+        speaker = null
+        seen = emptyMap()
+        heard.clear()
+    }
+
+    /** What started to wait since the last board goes to the ear; a hub's first listing is counted, not read out. */
+    private fun speak(hub: String, first: Boolean, settings: Settings) {
+        val ear = speaker ?: return
+        val gate = ear.gate(settings.speakLoud)
+        val withText = gate.out?.let { Speech.withText(it, settings.notifyText) } ?: false
+        // The board for the shade and the watch carries text only with its own setting.
+        val spoken = if (settings.notifyText || !withText) board else Board.rank(panes, board.at, true) { Lens.status(it, lastKind[it.key], false) }
+        val turn = Speech.next(seen, spoken, settings.speakKinds, withText) { first && Keys.hub(it) == hub }
+        seen = turn.seen
+        gate.out?.let { if (turn.lines.isNotEmpty()) ear.say(turn.lines, it) }
+    }
+
     private val apis = LinkedHashMap<String, Api>()
 
     /** Each hub's panes, by hub id; the board is their union. */
@@ -108,6 +146,7 @@ class AttentionService : Service() {
         board = Board.rank(panes, System.currentTimeMillis() / 1000, settings.notifyText) { Lens.status(it, lastKind[it.key], false) }
         notifier.show(board, panes.filter { it.writable }.map { it.key }.toSet())
         bridge.push(board)
+        speak(hub, listed != null && heard.add(hub), settings)
     }
 
     /** One long poll on one hub's events, a listing after each answer. */
@@ -137,6 +176,7 @@ class AttentionService : Service() {
     override fun onDestroy() {
         gate = null
         job?.cancel()
+        listen(false)
         bridge.push(board.copy(live = false), force = true)
         notifier.clear()
         scope.cancel()
@@ -146,6 +186,7 @@ class AttentionService : Service() {
     companion object {
         const val ACTION_STOP = "app.muxway.android.watch.STOP"
         const val ACTION_ANSWER = "app.muxway.android.watch.ANSWER"
+        const val ACTION_HUSH = "app.muxway.android.watch.HUSH"
         const val EXTRA_PANE = "pane"
         const val EXTRA_CHOICE = "choice"
 

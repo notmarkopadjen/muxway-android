@@ -14,6 +14,13 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
+    <!-- The ear finds the phone's speech engine; Android 11 and later hide it otherwise. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+    </queries>
+
     <application
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
@@ -54,7 +61,7 @@
             android:foregroundServiceType="specialUse">
             <property
                 android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="Holds one long poll on the user's own terminal hub so a paired watch and the notification shade show which panes wait for them" />
+                android:value="Holds one long poll on the user's own terminal hub so a paired watch, the notification shade and the headset tell which panes wait for them" />
         </service>
         <!-- The watch's requests about one pane: the tail, a key, a text, a clip. -->
         <service android:name=".watch.WatchRequests" android:exported="true">
