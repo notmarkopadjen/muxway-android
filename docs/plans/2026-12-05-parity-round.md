@@ -255,11 +255,44 @@ the guideline's own worked examples. No real host, person or path.
 
 ## Review (after implementation)
 
-- [ ] Diff matches the plan, deviations explained here
-- [ ] Security rules (AGENTS.md section 2) hold
-- [ ] Privacy check passed: `scripts/prepush-check.sh` clean and diff read
-- [ ] Docs and diagrams updated
+- [x] Diff matches the plan, deviations explained here
+- [x] Security rules (AGENTS.md section 2) hold
+- [x] Privacy check passed: `scripts/prepush-check.sh` clean and diff read
+- [x] Docs and diagrams updated
+
+Deviations:
+
+- The code is one commit after the plan's, not one per step: the five
+  changes share `AppModel`, `ViewScreen`, `Json` and the end-to-end
+  file, and the lens's new state has to land in the protocol module and
+  the app at once for either to build.
+- Test 3 was written to hold that a reader hears no `colours` event, as
+  the protocol's page says (*every principal that may read the map sees
+  it*). The hub sends it to every principal, its text the revision
+  alone. The test now holds what is this client's to hold: the event
+  carries digits only, and a reader is still refused the map. The
+  difference between the page and the hub is the core's to settle.
+- The UI test checks the mark on a row and on a tab. The header's rule
+  is drawn, not a node, and a pane that is *done* cannot be made from
+  the device's side of the test environment.
 
 ## Test run
 
-Recorded with the pull request.
+Local, 2026-12-05, `MUXWAY_UI=0 scripts/e2e.sh` against core `7983a1b`,
+commit `7023c9f`, run `20261205-231303-7023c9f`: 398 tests, 2 failed, 0
+skipped; the secret search clean (238 secrets in 214 logs, none found).
+
+- The two failures are `s04e` and `f25`, which fail on `main` against
+  the core since its change of 2026-12-04 (a fit never moves panes) and
+  are fixed by pull request 139, not here.
+- Because Gradle stops at the protocol module's first failing test, the
+  `app` and `wear` unit tests did not run inside that run; its rows for
+  them are from `./gradlew :app:testDebugUnitTest
+  :wear:testDebugUnitTest` on the same sources just before, which
+  passed.
+- The five new end-to-end tests (s44, s45, f44, f45, f46) pass.
+- Not run: the UI tests, `FlowTest`, the new one among them. No device.
+  They compile (`:app:compileDebugAndroidTestKotlin`).
+
+The run on `main` after the merge is recorded as a `test-run` issue by
+the workflow.
