@@ -7,9 +7,11 @@ package app.muxway.android.protocol
  * the host's watcher, report) or, for a pane the app is reading, from its content changing.
  * The listing's `activity` is the window's, shared by every pane in it, so it is not used.
  * Later is the owner's own mark on the pane, kept by the host, and wins over the rest.
+ * Done is the one quiet mark: a named harness that neither waits nor works and whose listing
+ * carries `done_at`, its turn ended and not set to work again. It calls for nothing.
  */
 object Lens {
-    enum class Status { WAITING, WORKING, QUIET, LATER }
+    enum class Status { WAITING, WORKING, DONE, QUIET, LATER }
 
     /** The AI CLIs every client names, the browser's table. */
     enum class Agent(val label: String) {
@@ -96,6 +98,7 @@ object Lens {
             p.later -> Status.LATER
             p.attention != null && !(p.attention.kind == "idle" && agent && changed) -> Status.WAITING
             agent && (lastKind == "working" || changed) -> Status.WORKING
+            agent && p.doneAt > 0 -> Status.DONE
             else -> Status.QUIET
         }
     }
@@ -110,6 +113,7 @@ object Lens {
             else -> "!"
         }
         Status.WORKING -> "⟳"
+        Status.DONE -> "✓"
         Status.QUIET -> null
         Status.LATER -> "☾"
     }
@@ -118,6 +122,7 @@ object Lens {
     fun word(status: Status, kind: String?): String? = when (status) {
         Status.WAITING -> kind ?: "waiting"
         Status.WORKING -> "working"
+        Status.DONE -> "done"
         Status.QUIET -> null
         Status.LATER -> "later"
     }

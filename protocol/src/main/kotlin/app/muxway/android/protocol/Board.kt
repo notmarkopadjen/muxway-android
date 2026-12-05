@@ -78,7 +78,7 @@ data class Board(val rows: List<Row>, val at: Long, val live: Boolean) {
                 Row(
                     address = p.key,
                     name = p.tab,
-                    state = when (s) { Lens.Status.WAITING -> WAITING; Lens.Status.WORKING -> WORKING; Lens.Status.QUIET, Lens.Status.LATER -> QUIET },
+                    state = when (s) { Lens.Status.WAITING -> WAITING; Lens.Status.WORKING -> WORKING; Lens.Status.DONE, Lens.Status.QUIET, Lens.Status.LATER -> QUIET },
                     kind = if (s == Lens.Status.WAITING) a?.kind.orEmpty() else "",
                     at = a?.at ?: 0L,
                     text = if (withText && s == Lens.Status.WAITING) a?.text.orEmpty() else "",

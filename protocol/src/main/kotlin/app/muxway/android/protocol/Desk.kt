@@ -34,6 +34,15 @@ object Desks {
     /** How long after the last change the view's desk is written, the web's. */
     const val DEBOUNCE_MS = 500L
     const val MAX_DEPTH = 8
+    /** How long after the view was last used another client's desk is not applied to it. */
+    const val USE_MS = 30_000L
+
+    /**
+     * How long another client's desk still waits before this view takes it: what is left of
+     * [USE_MS] since the view was last used at [usedAt], nothing once it has passed or when the
+     * view was never used (0). A clock that went back holds for [USE_MS] at most.
+     */
+    fun holdMs(usedAt: Long, now: Long): Long = if (usedAt <= 0L) 0L else (USE_MS - (now - usedAt)).coerceIn(0L, USE_MS)
 
     /** What a desk says, without who and when: equal desks need no write and no following. */
     fun body(d: Desk): String = listOf(

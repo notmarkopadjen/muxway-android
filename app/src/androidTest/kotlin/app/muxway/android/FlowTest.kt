@@ -657,6 +657,28 @@ class FlowTest {
         rule.onAllNodes(hasText("cat ", substring = true)).assertCountEquals(0)
     }
 
+    /** The marks of a directory's colour on the screen: `▌`, tagged with the colour's name. */
+    private fun dirMarks() = rule.onAllNodes(SemanticsMatcher("a directory's mark") { it.config.getOrNull(SemanticsProperties.TestTag)?.startsWith("dir:") == true })
+
+    @Test
+    fun aDirectoryMarksItsPaneOnTheListAndOnItsTab() {
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        // The first pane's shell stands in a repository under a preview root, so the listing
+        // gives this writer its directory: its row carries the mark, in one of the twelve colours.
+        await("work/0.0")
+        rule.waitUntil(15_000) { dirMarks().fetchSemanticsNodes().isNotEmpty() }
+        val name = dirMarks().onFirst().fetchSemanticsNode().config[SemanticsProperties.TestTag].removePrefix("dir:")
+        assertTrue(name, name in app.muxway.android.protocol.Colours.NAMES)
+        dirMarks().onFirst().assert(hasText("▌"))
+        shot("list-marks")
+        // Open, its tab carries the same mark before the name; the token is on no screen.
+        await("work/0.0").performClick()
+        await("$ ")
+        rule.waitUntil(15_000) { rule.onAllNodesWithTag("dir:$name").fetchSemanticsNodes().isNotEmpty() }
+        rule.onAllNodes(hasText(token.substring(4, 20), substring = true)).assertCountEquals(0)
+        shot("tab-mark")
+    }
+
     @Test
     fun aPrintedPathOnlyAWorktreeHoldsOpensAndTheSheetSaysWhereItWasFound() {
         scenario = ActivityScenario.launch(MainActivity::class.java)

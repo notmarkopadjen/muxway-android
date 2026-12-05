@@ -5,13 +5,19 @@ package app.muxway.android.protocol
  * anything. The address is a key that must be in the current listing, and goes to its hub, a write needs the pane writable,
  * the owner's permission and room under the rate limit, and a text is cleaned as the phone
  * cleans its own; a heard clip is typed once, by its id; a question's answer must be one of
- * the choices the listing carries for that pane. Nothing here logs.
+ * the choices the listing carries for that pane. A text, and only a text, may ask for a brief
+ * answer. Nothing here logs.
  */
 class WatchGate(
     private val apiFor: (hub: String) -> Api?,
     private val panes: () -> List<Pane>,
     private val allowed: () -> Boolean,
     private val clock: () -> Long = System::currentTimeMillis,
+    /**
+     * Whether a text for [Pane] goes with the wish for a brief answer: the owner's setting, on
+     * a host that lists `brief`. The gate adds that the pane runs Claude Code.
+     */
+    private val brief: (Pane) -> Boolean = { false },
 ) {
     private val done = LinkedHashMap<String, Wire.Done>()
     private val heard = LinkedHashMap<String, String>()
@@ -49,8 +55,12 @@ class WatchGate(
             r.heard.isNotEmpty() -> heard[r.heard]
             else -> Input.typed(r.text).takeIf { it.isNotEmpty() && Input.utf8Length(it) <= Input.MAX_TEXT_BYTES }
         }
+        // The watch is a small screen: its prompt asks for a short answer, where the pane runs
+        // Claude Code and its host takes the word. The Enter after it is a key and carries nothing.
+        val pane = panes().firstOrNull { it.key == r.address }
+        val short = pane != null && Lens.isClaude(pane) && brief(pane)
         return write(r, text) { api, address, t ->
-            api.type(address, t)
+            api.type(address, t, brief = short)
             heard.remove(r.heard)
             if (r.enter) api.key(address, "Enter")
         }

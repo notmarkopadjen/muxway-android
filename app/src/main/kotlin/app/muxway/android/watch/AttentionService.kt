@@ -68,7 +68,11 @@ class AttentionService : Service() {
         }
         ServiceCompat.startForeground(this, Notifier.SUMMARY_ID, notifier.summary(null, "connecting"), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         job?.cancel()
-        gate = WatchGate({ hub -> apis[hub] ?: apis.values.firstOrNull() }, { panes }, { store.load().watchAnswer })
+        gate = WatchGate(
+            { hub -> apis[hub] ?: apis.values.firstOrNull() }, { panes }, { store.load().watchAnswer },
+            brief = { p -> store.load().watchBrief && briefHosts[p.hub]?.contains(p.host) == true },
+        )
+        briefHosts.clear()
         byHub.clear()
         job = scope.launch {
             for ((id, api) in apis) launch { follow(id, api, settings) }
@@ -101,6 +105,9 @@ class AttentionService : Service() {
     private val byHub = HashMap<String, List<Pane>>()
     private val lastKind = ConcurrentHashMap<String, String>()
 
+    /** The hosts of each hub that take the wish for a brief answer (`hosts[].brief`), by hub id. */
+    private val briefHosts = ConcurrentHashMap<String, Set<String>>()
+
     @Synchronized
     private fun merge(hub: String, listed: List<Pane>?, settings: Settings) {
         if (listed == null) byHub.remove(hub) else byHub[hub] = listed
@@ -116,6 +123,7 @@ class AttentionService : Service() {
         while (true) {
             try {
                 merge(hub, api.panes().map { it.copy(hub = hub) }, settings)
+                briefHosts[hub] = api.hosts().filter { it.brief }.map { it.name }.toSet()
                 val ev = api.events(cursor, 30)
                 cursor = ev.next
                 for (e in ev.events) if (e.address.isNotEmpty() && e.kind.isNotEmpty()) lastKind[Keys.make(hub, e.address)] = e.kind

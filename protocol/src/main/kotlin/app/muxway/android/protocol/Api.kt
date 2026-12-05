@@ -46,13 +46,15 @@ class Api(private val baseUrl: String, private val token: String, private val us
     /**
      * Types [text]. With [lines] the pane's screen comes back on the answer (`?read=1`, the view's
      * lines, colours kept), the frame a read would give; null when the hub answered no screen
-     * (`204`: a hub older than 2026-11-09), and the caller reads as before.
+     * (`204`: a hub older than 2026-11-09), and the caller reads as before. [brief] says the
+     * answer will be read on a small screen; only for a host that lists `brief`, since a hub
+     * that does not know the field refuses the text.
      */
-    fun type(address: String, text: String, lines: Int = 0, client: String? = null): PaneRead? {
+    fun type(address: String, text: String, lines: Int = 0, client: String? = null, brief: Boolean = false): PaneRead? {
         val clean = Input.typed(text)
         require(clean.isNotEmpty() && Input.utf8Length(clean) <= Input.MAX_TEXT_BYTES) { "text length" }
         if (client != null) require(client == Label.of(client)) { "client" }
-        return input(address, Json.text(clean, client), lines)
+        return input(address, Json.text(clean, client, brief), lines)
     }
 
     /** Sends the named key; with [lines] the screen comes back as [type] says. */
@@ -305,6 +307,17 @@ class Api(private val baseUrl: String, private val token: String, private val us
         val body = Json.deskBody(d)
         require(body.length <= 8 * 1024) { "desk size" }
         return Json.desk(call("PUT", "desk", body.toByteArray(Charsets.UTF_8), "application/json", null).body)
+    }
+
+    /**
+     * The colours the owner pinned on directories, and the answer's tag; null when unchanged
+     * since [etag]. A writer's call: a reader is answered `403 read_only`, and a hub older than
+     * the map `404`, where the formula alone colours.
+     */
+    fun colours(etag: String?): Pair<ColourMap, String>? {
+        val r = get("colours", etag)
+        if (r.status == 304) return null
+        return Json.colours(r.body) to r.etag
     }
 
     fun events(after: Long?, wait: Int, limit: Int = 50): Events {

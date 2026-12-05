@@ -368,6 +368,7 @@ watch's microphone.
 |---|---|---|
 | watch and notifications | off | the background service: notifications on the phone, the board of every hub's panes to the watch |
 | notification text | off | the notification's text travels to the shade and the watch; kind and pane name always do |
+| brief answers from the watch | on | a text the watch sends (its keyboard, a spoken line) to a pane that runs Claude Code carries `"brief": true`, so the answer is two or three sentences where that is enough (the core's [brief answers](https://github.com/notmarkopadjen/muxway/blob/main/docs/features/brief-answers.md)); only to a host that lists `brief`, and the switch is shown only when one does; nothing is added to the text, the Enter after it and the reply menu's keys carry nothing, and the phone's own line never asks for it |
 | watch may answer | off | the watch may send `Enter`, `Esc`, `y`, `n`, `^C`, a question's choice and a spoken line to a writable pane through the phone, phone locked or not; off, the pane screen shows the tail and *phone* only |
 
 ## Security considerations

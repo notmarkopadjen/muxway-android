@@ -45,4 +45,21 @@ class HeldTest {
         assertFalse(Refit.wanted(Held.HOST, 0L, 100_000L))
         assertFalse(Refit.wanted(Held.NONE, 0L, 100_000L))
     }
+
+    @Test
+    fun heldIsTheHostsWordAndWithoutItTheSizesAreCompared() {
+        val share = app.muxway.android.protocol.WindowLayout.Size(60, 20)
+        // The host said so: held, whatever the sizes say.
+        assertTrue(TileFit.heldSize(shared = false, said = true, windowFit = false, expected = null, width = 80, height = 24, fitKey = "80x24"))
+        assertTrue(TileFit.heldSize(shared = false, said = true, windowFit = true, expected = share, width = 60, height = 20, fitKey = ""))
+        // No word (the size was given, or an older agent): the size that came back decides, as before.
+        assertFalse(TileFit.heldSize(shared = false, said = false, windowFit = false, expected = null, width = 80, height = 24, fitKey = "80x24"))
+        assertTrue(TileFit.heldSize(shared = false, said = false, windowFit = false, expected = null, width = 59, height = 24, fitKey = "80x24 window zoom"))
+        assertFalse(TileFit.heldSize(shared = false, said = false, windowFit = false, expected = null, width = 59, height = 24, fitKey = ""))
+        assertFalse(TileFit.heldSize(shared = false, said = false, windowFit = true, expected = share, width = 60, height = 20, fitKey = ""))
+        assertTrue(TileFit.heldSize(shared = false, said = false, windowFit = true, expected = share, width = 60, height = 19, fitKey = ""))
+        assertFalse(TileFit.heldSize(shared = false, said = false, windowFit = true, expected = null, width = 60, height = 19, fitKey = ""))
+        // A tile another tile of the window carries the fit for is held either way.
+        assertTrue(TileFit.heldSize(shared = true, said = false, windowFit = false, expected = null, width = 80, height = 24, fitKey = "80x24"))
+    }
 }

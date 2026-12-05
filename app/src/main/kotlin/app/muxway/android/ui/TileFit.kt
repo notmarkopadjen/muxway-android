@@ -40,6 +40,39 @@ object TileFit {
     fun movable(open: List<String>, panes: List<Pane>): Boolean = open.all { k -> panes.firstOrNull { it.key == k }?.writable == true }
 
     /**
+     * Whether a writable pane's tile is held, the host not having kept this phone's size.
+     * [said] is the host's own word on the last fit's answer and settles it alone. Without it
+     * (the size was given, or the agent never says) the sizes are compared, as they always
+     * were: a tile another tile of the window carries the fit for ([shared]) is held; one of a
+     * window fitted as one ([windowFit]) when its pane is not the share [expected]; any other
+     * when the pane is not the size last asked for ([fitKey]).
+     */
+    fun heldSize(shared: Boolean, said: Boolean, windowFit: Boolean, expected: WindowLayout.Size?, width: Int, height: Int, fitKey: String): Boolean = when {
+        shared -> true
+        said -> true
+        windowFit -> expected != null && (width != expected.cols || height != expected.rows)
+        else -> fitKey.isNotEmpty() && fitKey.substringBefore(' ') != "${width}x$height"
+    }
+
+    /**
+     * The tiles a zoom out of the pane at [focused], shown alone, opens: the tiles the zoom came
+     * from ([saved]) when it was one of them, else the panes of its window in the listing's
+     * order, [max] at most. The panes parked for later are the minimised row's and stay there,
+     * [focused] excepted: neither a pane parked while the view was zoomed in nor a parked
+     * neighbour comes back as a tile, so none is woken. Null when nothing would open beside it.
+     */
+    fun zoomOut(focused: String, saved: List<String>?, panes: List<Pane>, windowOf: (String) -> String, max: Int): List<String>? {
+        val parked = panes.filter { it.later && it.key != focused }.map { it.key }.toSet()
+        if (saved != null && focused in saved) {
+            val back = saved.filter { it !in parked }
+            if (back.size > 1) return back
+        }
+        val mates = panes.filter { it.key != focused && it.key !in parked && windowOf(it.key) == windowOf(focused) }.map { it.key }.take(max - 1)
+        if (mates.isEmpty()) return null
+        return panes.map { it.key }.filter { it == focused || it in mates }
+    }
+
+    /**
      * Whether the pane at [key] has siblings in its tmux window: another listed pane of the
      * window, or the window's layout in the listing naming more than one pane. The layout counts
      * the panes the token cannot see; a window resized without the zoom is unzoomed by the host,

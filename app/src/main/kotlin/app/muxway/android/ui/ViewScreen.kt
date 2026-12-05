@@ -85,6 +85,7 @@ import androidx.compose.ui.draganddrop.mimeTypes
 import androidx.compose.ui.draganddrop.toAndroidDragEvent
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.boundsInRoot
@@ -157,6 +158,8 @@ import app.muxway.android.protocol.Changes
 import app.muxway.android.protocol.Pane
 import app.muxway.android.protocol.Tiles
 import app.muxway.android.protocol.WindowLayout
+import androidx.compose.runtime.snapshotFlow
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.delay
 import kotlin.math.abs
 
@@ -262,7 +265,7 @@ fun ViewScreen(model: AppModel, addresses: List<String>) {
         kept.count = tiles.size
         kept.focusNext?.let { f -> tiles.indexOf(f).takeIf { it >= 0 }?.let { focusedIndex = it }; kept.focusNext = null }
     }
-    fun touch() { kept.touched = System.currentTimeMillis() }
+    fun touch() { kept.touched = System.currentTimeMillis(); model.used() }
     // The desk: this view, written half a second after a change (the model skips what the hub
     // has), and the hub's desk followed when another client changed it: the same tiles take
     // the arrangement and the shares here; other tiles open through the model, the focus
@@ -271,9 +274,28 @@ fun ViewScreen(model: AppModel, addresses: List<String>) {
     val mine = deskOf(focused, layout, custom, weights.toMap())
     LaunchedEffect(Desks.body(mine), deskHub) { model.writeDesk(deskHub, mine) }
     val theirs = model.deskOf(deskHub)
+    // A view in use is not moved: another client's desk waits until half a minute after the
+    // last key, text or press here, and the newest one is applied then (a newer desk starts
+    // this effect over), judged against the view as it is at that moment, not as it was when
+    // the desk arrived; a desk this client wrote in between is older than its own and is let go.
+    val mineNow by rememberUpdatedState(mine)
+    val tilesNow by rememberUpdatedState(tiles)
+    val focusedNow by rememberUpdatedState(focused)
+    val deskOfNow by rememberUpdatedState<(String, Layout, WindowLayout.Node?, Map<String, List<Float>>) -> Desk>({ f, l, c, w -> deskOf(f, l, c, w) })
     LaunchedEffect(theirs, deskHub) {
         val d = theirs ?: return@LaunchedEffect
         if (!model.deskFollowable(deskHub, d)) return@LaunchedEffect
+        if (!Desks.same(d, mineNow)) {
+            while (true) {
+                val wait = model.deskHoldMs()
+                if (wait <= 0L) break
+                delay(wait)
+            }
+            if (!model.deskFollowable(deskHub, d)) return@LaunchedEffect
+        }
+        val mine = mineNow
+        val tiles = tilesNow
+        val focused = focusedNow
         model.noteDeskKnown(deskHub, d)
         if (Desks.same(d, mine)) return@LaunchedEffect
         if (d.view == "window") { if (d.window.isNotEmpty()) model.openDesk(deskHub, focus = false); return@LaunchedEffect }
@@ -287,7 +309,7 @@ fun ViewScreen(model: AppModel, addresses: List<String>) {
             weights.putAll(d.weights)
             // The focus stays this view's: what the view now is, with its own focus, is the
             // baseline, so the other client's change is not answered with a write of the focus.
-            model.noteDeskBaseline(deskOf(focused, l, custom, weights.toMap()))
+            model.noteDeskBaseline(deskOfNow(focused, l, custom, weights.toMap()))
             return@LaunchedEffect
         }
         model.openDesk(deskHub, focus = false)
@@ -441,6 +463,7 @@ fun ViewScreen(model: AppModel, addresses: List<String>) {
 
     fun hardKey(e: KeyEvent): Boolean {
         if (e.type != KeyEventType.KeyDown) return false
+        model.used()
         // Ctrl+] and Ctrl+[ go to the next and the previous pane from anywhere, the line and
         // direct typing included, read-only or not, and never reach the pane; the line, when it
         // had the focus, follows the pane.
@@ -577,11 +600,13 @@ fun ViewScreen(model: AppModel, addresses: List<String>) {
             model.open(Screen.View(listOf(focused)))
             return
         }
-        kept.unzoomed?.takeIf { focused in it.panes }?.let { kept.focusNext = focused; model.open(Screen.View(it.panes)); return }
-        val mates = model.panes.filter { it.key != focused && windowOf(it.key) == windowOf(focused) }.map { it.key }.take(AddMenu.MAX_TILES - 1)
-        if (mates.isEmpty()) return
+        // The parked panes stay in the minimised row, the pane zoomed from excepted: one parked
+        // while the view was zoomed in does not come back with the others, and none is woken.
+        val back = TileFit.zoomOut(focused, kept.unzoomed?.panes, model.panes, windowOf, AddMenu.MAX_TILES) ?: return
         kept.focusNext = focused
-        model.open(Screen.View(model.panes.map { it.key }.filter { it == focused || it in mates }))
+        // The arrangement comes back only with every tile it was made for.
+        if (back != kept.unzoomed?.panes) kept.unzoomed = null
+        model.open(Screen.View(back))
     }
 
     val swipe = with(LocalDensity.current) { 72.dp.toPx() }
@@ -605,7 +630,7 @@ fun ViewScreen(model: AppModel, addresses: List<String>) {
             }
             // ▦: the next preset; held, every split's shares equal. ⊡: the focused pane alone, and back.
             if (tiles.size > 1) Btn("▦", { touch(); layout = layout.next(tiles.size) }, enabled = rearrangeable, onLongClick = { touch(); weights.clear() })
-            if (tiles.size > 1 || model.panes.any { it.key != focused && windowOf(it.key) == windowOf(focused) }) Btn("⊡", ::zoom, modifier = Modifier.testTag("zoom"))
+            if (tiles.size > 1 || TileFit.zoomOut(focused, kept.unzoomed?.panes, model.panes, windowOf, AddMenu.MAX_TILES) != null) Btn("⊡", ::zoom, modifier = Modifier.testTag("zoom"))
             if (hardware) Btn("abc", { ime = !ime; if (ime) { fieldFocus.request(); keyboard?.show() } else keyboard?.hide() }, selected = ime)
             InboxCount(model)
             MessagesCount(model)
@@ -672,7 +697,7 @@ fun ViewScreen(model: AppModel, addresses: List<String>) {
                         onChanges = { changesOf = tiles[i] },
                         onName = { namingPane = tiles[i] },
                         onShare = { model.shareOpen = tiles[i] },
-                        onPrompt = { focusedIndex = i; fieldFocus.request() },
+                        onPrompt = { model.used(); focusedIndex = i; fieldFocus.request() },
                         ghost = if (i == index) ghost else null,
                         menu = headerMenu == tiles[i],
                         onMenu = { headerMenu = tiles[i] },
@@ -681,6 +706,8 @@ fun ViewScreen(model: AppModel, addresses: List<String>) {
                         onAcross = if (tiles.size > 1) ({ h -> across(tiles[i], h) }) else null,
                         acrossNow = { h -> Tiles.isAcross(shape, i, h) },
                     ) {
+                        // A tap in the tiles: the view is in use.
+                        model.used()
                         focusedIndex = i
                         focus.requestFocus()
                     }
@@ -904,6 +931,8 @@ private fun Tabs(
                             .testTag("tab:${Keys.address(address)}"),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        // The directory's mark ties a tab back to its project: the strip is never grouped.
+                        DirMark(model.colourOf(pane))
                         if (status != null && status != Lens.Status.QUIET) { Mark(status, pane?.attention?.kind, ink); Text(" ", maxLines = 1) }
                         if (pane != null) PaneName(pane, ink, dimOf(status, ink), bold = isFocused, tab = true, mail = mailOf(status, ink), onMail = { model.mailOpen = MailTarget(address) })
                         else Text(Keys.address(address).substringAfter('/'), color = ink, maxLines = 1, style = LocalTextStyle.current.copy(fontWeight = if (isFocused) FontWeight.Bold else FontWeight.Normal, shadow = null))
@@ -935,6 +964,7 @@ private fun MinimisedRow(model: AppModel, keys: List<String>, onTap: (String) ->
                 Mark(Lens.Status.LATER, kind, p.ink)
                 if (kind != null) Text(" · ${Lens.glyph(Lens.Status.WAITING, kind)}", color = p.dim, maxLines = 1)
                 Text(" ", maxLines = 1)
+                DirMark(model.colourOf(pane))
                 if (pane != null) PaneName(pane, p.ink, p.dim, tab = true, mail = p.talk, onMail = { model.mailOpen = MailTarget(k) })
                 else Text(Keys.address(k).substringAfter('/'), color = p.ink, maxLines = 1, style = LocalTextStyle.current.copy(shadow = null))
             }
@@ -1026,6 +1056,8 @@ private class FieldFocus {
 private fun InputBar(model: AppModel, state: PaneState, fieldFocus: FieldFocus, onGrow: (Int) -> Unit, onFieldFocus: (Boolean) -> Unit) {
     val p = LocalPalette.current
     val line = key(state.address) { rememberTextFieldState() }
+    // Typing into the line is use of the view, whether or not it is sent: another client's desk waits.
+    LaunchedEffect(line) { snapshotFlow { line.text.toString() }.drop(1).collect { model.used() } }
     val text = line.text.toString()
     // The ghost word on the line: the rest of a known line after the text, for a shell pane,
     // taken by a tap on it, a swipe right, → in the key row or a hardware Right at the end of
@@ -1306,6 +1338,7 @@ private fun PaneTile(
         }
     }
     val waiting = status == Lens.Status.WAITING
+    val dirColour = p.dir(model.colourOf(model.panes.firstOrNull { it.key == address } ?: state.pane))
     // A waiting pane's cell glows in the ink, outside its box: nothing around it moves.
     val glow = if (waiting) Modifier.glow(p.ink, pulse()) else Modifier
     // A tile of a group wears one thin dimmed edge in the talk hue; the focused one keeps the ink.
@@ -1331,18 +1364,19 @@ private fun PaneTile(
                 // Alone, the header has nowhere to go: the hold opens the menu when let go, moved or not.
                 detectDragGesturesAfterLongPress(onDragEnd = { held() }) { _, _ -> }
             })
-            .background(back).padding(horizontal = 4.dp, vertical = 2.dp)
+            .background(back)
+            // The directory's colour, a rule two pixels wide at the header's left edge.
+            .then(dirColour?.let { c -> Modifier.drawBehind { drawRect(c, size = Size(2.dp.toPx(), size.height)) } } ?: Modifier)
+            .padding(horizontal = 4.dp, vertical = 2.dp)
             .pointerInput(address) { detectTapGestures(onDoubleTap = { onZoom() }, onTap = { onFocus() }) }
             .testTag("header")
         // Held: the host did not keep this phone's size. Another terminal holds the window, its
         // floor (20 columns a pane) is wider than the tile, another tile of the window carries the
         // fit, or a one-window fit gave this pane another share. The header says so, in the alert
         // colour, and the screen is drawn scaled to the tile, as with fit off (TileScale).
-        val heldSize = pane?.writable == true && when {
-            shared -> true
-            windowFit -> expected != null && (pane.width != expected.cols || pane.height != expected.rows)
-            else -> state.fitKey.isNotEmpty() && state.fitKey.substringBefore(' ') != "${pane.width}x${pane.height}"
-        }
+        // Held is the host's word, on the last fit's answer; an agent that never says it leaves
+        // the size that came back to be compared with the one asked.
+        val heldSize = pane?.writable == true && TileFit.heldSize(shared, state.fitHeld, windowFit, expected, pane.width, pane.height, state.fitKey)
         // Who holds it: another client's fit is named, and the client touched last wins (below).
         val holder = Held.of(heldSize && !shared, pane?.sizedBy, model.clientLabel)
         Row(header, verticalAlignment = Alignment.CenterVertically) {

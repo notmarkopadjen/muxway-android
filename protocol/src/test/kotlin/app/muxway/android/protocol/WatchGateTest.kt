@@ -199,4 +199,52 @@ class WatchGateTest {
         now += 2_000
         assertEquals(WatchGate.NOT_ALLOWED, g.later(Wire.Later("l5", address, true)).error)
     }
+
+    @Test
+    fun aTextFromTheWatchAsksClaudeCodeForABriefAnswerWhereTheSettingAndTheHostSaySo() {
+        val claude = "alice-laptop/work/0.3"
+        val shell = address
+        panes = listOf(pane(shell, "write"), pane(claude, "write").copy(command = "claude", title = "✳ fixing the build"))
+        var setting = true
+        var listed = true
+        val asked = ArrayList<String>()
+        val g = WatchGate({ Api(server.url, token, "test") }, { panes }, { allowed }, { now }, { p -> asked.add(p.address); setting && listed })
+        fun inputs() = seen.filter { it.path.endsWith("/input") }.map { it.path to org.json.JSONObject(String(it.body)) }
+        // The text carries the flag; the Enter after it is a key and carries nothing.
+        assertTrue(g.text(Wire.Text("t-1", claude, "why did the build fail", "", true)).ok)
+        val first = inputs()
+        assertEquals(2, first.size)
+        assertEquals("why did the build fail", first[0].second.getString("text"))
+        assertEquals(true, first[0].second.getBoolean("brief"))
+        assertEquals("Enter", first[1].second.getString("key"))
+        assertFalse(first[1].second.has("brief"))
+        // Nothing is added to the text.
+        assertEquals(setOf("text", "brief"), first[0].second.keySet())
+        // A pane that does not run Claude Code is never asked about, and gets no flag.
+        seen.clear(); now += 2_000
+        assertTrue(g.text(Wire.Text("t-2", shell, "ls", "", false)).ok)
+        assertFalse(inputs().single().second.has("brief"))
+        assertFalse(shell in asked)
+        // The setting off, or a host that does not list brief: the text as it always went.
+        seen.clear(); now += 2_000; setting = false
+        assertTrue(g.text(Wire.Text("t-3", claude, "and now", "", false)).ok)
+        assertFalse(inputs().single().second.has("brief"))
+        seen.clear(); now += 2_000; setting = true; listed = false
+        assertTrue(g.text(Wire.Text("t-4", claude, "and now", "", false)).ok)
+        assertFalse(inputs().single().second.has("brief"))
+        // A key from the reply menu never carries it.
+        seen.clear(); now += 2_000; listed = true
+        assertTrue(g.key(Wire.Key("k-1", claude, "Enter")).ok)
+        assertFalse(inputs().single().second.has("brief"))
+        // A heard clip is a text like any other.
+        seen.clear(); now += 2_000
+        assertEquals("yes deploy it", g.transcribe("clip-1", ByteArray(44 + Clip.SAMPLE_RATE)).text)
+        now += 2_000
+        assertTrue(g.text(Wire.Text("t-5", claude, "", "clip-1", false)).ok)
+        assertEquals(true, inputs().single().second.getBoolean("brief"))
+        // The gate without the word (the default) never sends it.
+        seen.clear(); now += 2_000
+        assertTrue(gate().text(Wire.Text("t-6", claude, "plain", "", false)).ok)
+        assertFalse(inputs().single().second.has("brief"))
+    }
 }

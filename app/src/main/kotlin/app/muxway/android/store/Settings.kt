@@ -19,6 +19,8 @@ data class Settings(
     val watch: Boolean = false,
     val notifyText: Boolean = false,
     val watchAnswer: Boolean = false,
+    /** A text the watch sends to a Claude Code pane asks for a brief answer, on a host that takes the word. */
+    val watchBrief: Boolean = true,
     /** The names of a shell pane's directory on its screen are links. */
     val names: Boolean = true,
     /** How a tapped file opens, and the person's own command when that is picked. */
@@ -65,6 +67,7 @@ class SettingsStore(context: Context) {
             watch = prefs.getBoolean("watch", d.watch),
             notifyText = prefs.getBoolean("notify_text", d.notifyText),
             watchAnswer = prefs.getBoolean("watch_answer", d.watchAnswer),
+            watchBrief = prefs.getBoolean("watch_brief", d.watchBrief),
             names = prefs.getBoolean("names", d.names),
             openWith = runCatching { OpenMode.valueOf(prefs.getString("open_with", d.openWith.name)!!) }.getOrDefault(d.openWith),
             openCommand = (prefs.getString("open_command", d.openCommand) ?: "").take(OPEN_COMMAND_MAX),
@@ -88,6 +91,7 @@ class SettingsStore(context: Context) {
             .putBoolean("watch", s.watch)
             .putBoolean("notify_text", s.notifyText)
             .putBoolean("watch_answer", s.watchAnswer)
+            .putBoolean("watch_brief", s.watchBrief)
             .putBoolean("names", s.names)
             .putString("open_with", s.openWith.name)
             .putString("open_command", s.openCommand.take(OPEN_COMMAND_MAX))

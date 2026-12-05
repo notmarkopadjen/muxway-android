@@ -36,13 +36,14 @@ notification the same way and never shows *working*.
 
 ## The states
 
-The lens answers one of four states:
+The lens answers one of five states:
 
 | State | When | Glyph |
 |---|---|---|
 | later | the listing carries `later`: the owner parked the pane (see [notifications](notifications.md#later)); wins over the other three; what waits underneath shows after the word in the header, dimmed (`☾ later · ! permission`) | `☾`, plain: no inversion, no pulse, no glow, no ring; the name in the tile's header in italics |
 | waiting for you | the listing carries a notification: `permission`, `question`, `idle`, `done`; except an `idle` one on an agent's pane whose screen moved in the last 10 s, which is the agent's own background work and counts as working | `!` `?` `z` `✓`, the theme's ink inverted and pulsing; a waiting tile also glows in the ink, a shadow outside its box that moves no neighbour |
 | working | the last event the hub sent for the pane was `working` (the agent's hook on a submitted prompt, or the host's watcher), or the app is reading the pane and its screen changed in the last 10 s by itself | a turning ring, drawn, not typed, so it is the same in every font; still with effects off; the tab and header stay plain, the ring and the word carry the state |
+| done | a named harness that neither waits nor works and whose listing carries `done_at`: its turn ended (a `done`, `idle`, `question` or `permission` notice, since looked at) and it was not set to work again; from an agent of 2026-12-04 or later, and without the field a pane is drawn as before | `✓` in an outlined chip in the full ink, never filled, still: no pulse, no glow, no notification, not in the inbox, and the watch's board counts it quiet |
 | quiet | anything else | nothing |
 
 A change this client caused is not the program working: the first read of

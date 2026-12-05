@@ -7,7 +7,7 @@ import org.json.JSONObject
 /** The hub's JSON, read defensively: a missing field is a default, a wrong type is an error. */
 object Json {
     fun hosts(body: String): List<Host> = parse(body) { o ->
-        list(o.optJSONArray("hosts")) { Host(it.optString("name"), it.optBoolean("online"), it.optBoolean("sessions"), it.optBoolean("close"), it.optInt("keys"), it.optBoolean("preview"), ask = it.optBoolean("ask"), dir = it.optBoolean("dir"), rename = it.optBoolean("rename"), later = it.optBoolean("later"), mail = it.optBoolean("mail")) }
+        list(o.optJSONArray("hosts")) { Host(it.optString("name"), it.optBoolean("online"), it.optBoolean("sessions"), it.optBoolean("close"), it.optInt("keys"), it.optBoolean("preview"), ask = it.optBoolean("ask"), dir = it.optBoolean("dir"), rename = it.optBoolean("rename"), later = it.optBoolean("later"), mail = it.optBoolean("mail"), brief = it.optBoolean("brief")) }
     }
 
     fun panes(body: String): List<Pane> = parse(body) { o -> list(o.optJSONArray("panes")) { pane(it) } }
@@ -260,8 +260,9 @@ object Json {
     // Input carries this device's label, as a resize does: typing is a command, and the host
     // gives a window back to the client whose command lands in it, at the size that client is
     // showing it at. A hub older than this ignores the field.
-    fun text(s: String, client: String? = null): String =
-        JSONObject().put("text", s).apply { if (client != null) put("client", client) }.toString()
+    /** [brief]: the wish for a brief answer, for a host that lists it; the field only then, since an older hub refuses it. */
+    fun text(s: String, client: String? = null, brief: Boolean = false): String =
+        JSONObject().put("text", s).apply { if (client != null) put("client", client) }.apply { if (brief) put("brief", true) }.toString()
 
     fun key(name: String, client: String? = null): String =
         JSONObject().put("key", name).apply { if (client != null) put("client", client) }.toString()
@@ -284,6 +285,21 @@ object Json {
             .apply { if (!client.isNullOrEmpty()) put("client", client) }
             .toString()
 
+    /**
+     * The pinned colours: a key the hub would keep and a value that is one of the table's names
+     * or `none`; anything else is dropped, and no more entries than the hub holds are kept.
+     */
+    fun colours(body: String): ColourMap = parse(body) { o ->
+        val m = o.optJSONObject("colours")
+        val out = LinkedHashMap<String, String>()
+        if (m != null) for (k in m.keys()) {
+            if (out.size >= Colours.MAX_ENTRIES) break
+            val v = m.opt(k) as? String ?: continue
+            if (Colours.validPath(k) && (v == Colours.NONE || v in Colours.NAMES)) out[k] = v
+        }
+        ColourMap(out, o.optLong("rev").coerceAtLeast(0))
+    }
+
     fun fitAuto(): String = JSONObject().put("fit", "auto").toString()
 
     /** The window laid out as [layout] at the size it has. */
@@ -299,7 +315,7 @@ object Json {
     fun later(on: Boolean): String = JSONObject().put("later", on).toString()
 
     /** The pane an answer carries, after a resize, a split or a new session, and the window's panes when it lists them. */
-    fun resized(body: String): Resized = parse(body) { o -> Resized(pane(o.getJSONObject("pane")), list(o.optJSONArray("panes")) { pane(it) }) }
+    fun resized(body: String): Resized = parse(body) { o -> Resized(pane(o.getJSONObject("pane")), list(o.optJSONArray("panes")) { pane(it) }, held = o.optBoolean("held")) }
 
     private fun pane(o: JSONObject): Pane {
         val a = o.optJSONObject("attention")
@@ -333,6 +349,7 @@ object Json {
             sizedBy = o.optJSONObject("sized_by")?.let { s ->
                 SizedBy(Input.printable(s.optString("token")).take(64), Input.printable(s.optString("client")).take(Label.MAX), s.optLong("at").coerceAtLeast(0), s.optBoolean("mine"))
             },
+            doneAt = o.optLong("done_at").coerceAtLeast(0),
         )
     }
 

@@ -97,6 +97,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import android.content.ContentResolver
 import android.net.Uri
+import app.muxway.android.protocol.Colours
 import app.muxway.android.protocol.Input
 import app.muxway.android.protocol.Lens
 import app.muxway.android.protocol.Pane
@@ -399,12 +400,24 @@ fun pulse(): Float {
     return a
 }
 
-/** The lens's mark: the kind's letter, pulsing, while the pane waits; a turning ring while it works. */
+/** A directory's colour as the theme draws it: the paper set on paper, the bright one on amber and green; null for no colour. */
+fun Palette.dir(name: String?): Color? = Colours.rgb(name, light)?.let { Color(0xFF000000 or it.toLong()) }
+
+/** The directory's mark: `▌` in its colour, before a row's write mark, a tab's name and a chip's; nothing for a pane with no colour. */
+@Composable
+fun DirMark(name: String?) {
+    val c = LocalPalette.current.dir(name) ?: return
+    Text("▌", color = c, maxLines = 1, style = LocalTextStyle.current.copy(shadow = null), modifier = Modifier.testTag("dir:$name"))
+}
+
+/** The lens's mark: the kind's letter, pulsing, while the pane waits; a turning ring while it works; the check of a turn that ended. */
 @Composable
 fun Mark(status: Lens.Status, kind: String?, color: Color) {
     when (status) {
         Lens.Status.WAITING -> Text(Lens.glyph(status, kind) ?: "!", color = color, maxLines = 1, modifier = Modifier.alpha(pulse()))
         Lens.Status.WORKING -> WorkingRing(color)
+        // A turn that ended: the check in an outlined chip, never filled, still.
+        Lens.Status.DONE -> Text("✓", color = color, maxLines = 1, modifier = Modifier.border(1.dp, color).padding(horizontal = 2.dp).testTag("done"))
         Lens.Status.QUIET -> {}
         Lens.Status.LATER -> Text("☾", color = color, maxLines = 1)
     }
