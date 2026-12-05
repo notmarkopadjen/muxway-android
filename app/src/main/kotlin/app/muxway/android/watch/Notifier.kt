@@ -17,6 +17,9 @@ class Notifier(private val context: Context) {
     private val manager = context.getSystemService(NotificationManager::class.java)
     private val posted = HashMap<String, Pair<String, Long>>()
 
+    /** The ear is on: the summary carries the action that stops its line. */
+    @Volatile var hush = false
+
     init {
         manager.createNotificationChannel(
             NotificationChannel(ATTENTION, "a pane waits for you", NotificationManager.IMPORTANCE_HIGH).apply {
@@ -42,6 +45,7 @@ class Notifier(private val context: Context) {
         }
         val open = Intent(context, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         val stop = Intent(context, AttentionService::class.java).setAction(AttentionService.ACTION_STOP)
+        val quiet = Intent(context, AttentionService::class.java).setAction(AttentionService.ACTION_HUSH)
         return Notification.Builder(context, WATCH)
             .setSmallIcon(R.drawable.ic_stat)
             .setContentTitle("muxway")
@@ -51,6 +55,7 @@ class Notifier(private val context: Context) {
             .setCategory(Notification.CATEGORY_SERVICE)
             .setContentIntent(PendingIntent.getActivity(context, 0, open, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
             .addAction(Notification.Action.Builder(null, "stop following", PendingIntent.getService(context, 1, stop, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)).build())
+            .apply { if (hush) addAction(Notification.Action.Builder(null, "hush", PendingIntent.getService(context, 0, quiet, PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)).build()) }
             .build()
     }
 

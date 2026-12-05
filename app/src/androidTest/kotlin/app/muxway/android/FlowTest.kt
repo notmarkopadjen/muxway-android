@@ -35,6 +35,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsFocused
@@ -997,5 +998,45 @@ class FlowTest {
         SystemClock.sleep(1_500)
         rule.onAllNodesWithTag("ghost").assertCountEquals(0)
         shot("ghost-off")
+    }
+
+    /**
+     * The ear: the settings show its toggles, and with it on the service gives the lines to the
+     * speaker; a recording one stands in for the phone's engine. A hub's first listing is counted,
+     * the question asked again after an answer is read out with its choices.
+     */
+    @Test
+    fun theEarSaysWhatStartsToWait() {
+        val said = java.util.concurrent.CopyOnWriteArrayList<String>()
+        app.muxway.android.watch.Speaker.sink = { said.add(it) }
+        try {
+            scenario = ActivityScenario.launch(MainActivity::class.java)
+            await("work/0.0")
+            rule.onNodeWithText("settings").performClick()
+            await("save settings")
+            rule.onNodeWithTag("speak").performScrollTo().performClick()
+            rule.onNodeWithTag("speak-loud").performScrollTo().assertExists()
+            rule.onNodeWithTag("speak-idle").assertExists()
+            await("nothing is said until watch and notifications is on")
+            shot("ear-settings")
+
+            // The watch setting asks for a permission on the screen; the store and the service take it here.
+            val store = SettingsStore(context)
+            store.save(store.load().copy(watch = true, speak = true))
+            app.muxway.android.watch.AttentionService.apply(context)
+            rule.waitUntil(20_000) { said.any { it.endsWith("waits.") || it.endsWith("wait.") } }
+            assertTrue("the first listing is counted, not read out: $said", said.none { "asks" in it })
+
+            // The answer ends the question; the pane asks again and that one is read out.
+            Thread { app.muxway.android.protocol.Api(hub, token, "muxway-android-test").answer("alice-laptop/ask/0.0", "yes") }.apply { start(); join(10_000) }
+            rule.waitUntil(30_000) { said.any { it.endsWith("asks: deploy to staging? Yes, or no.") } }
+            assertTrue("no token in what is said", said.none { token.substring(4, 20) in it })
+            shot("ear-question")
+        } finally {
+            val store = SettingsStore(context)
+            store.save(store.load().copy(watch = false, speak = false))
+            app.muxway.android.watch.AttentionService.apply(context)
+            app.muxway.android.watch.Speaker.sink = null
+        }
     }
 }
