@@ -30,7 +30,21 @@ grouped by hub (with more than one) and by host.
   another's. A pane is known by its key, `<hub id>:<address>` (see
   [connect](connect.md)), so a pick of several can span hubs.
 
-- A row is `*` for a pane this token may write, the lens's glyph, the
+- A row begins with the **directory's mark**, `▌` in the colour of the
+  directory the pane runs in, for a pane the listing gives a directory
+  (`cwd`, a writer's on a host with preview roots); a pane without one
+  has no mark and keeps its ink. The colour is worked out from the path
+  alone (`protocol/.../Colours.kt`: one trailing `/` removed, FNV-1a
+  32 bit over the path's bytes, `hash mod 12` into the twelve names of
+  the core's `docs/ui-guideline.md` §1.5, with the paper theme's own
+  hues), so every client paints a pane the same colour with nothing
+  stored. A colour the owner **pinned** on a directory from another
+  client wins (`GET /v1/colours`, read with the listing where the token
+  may write, kept in memory, read again on a `colours` event), and a pin
+  of `none` takes the mark away; a hub that answers `404` has no pins.
+  The list is not yet grouped by directory and the phone offers no pick:
+  [muxway-android#134](https://github.com/notmarkopadjen/muxway-android/issues/134).
+- A row is then `*` for a pane this token may write, the lens's glyph, the
   pane's name (its alias when its owner named it, see [pane
   names](pane-names.md); else its command and what the program says of itself, or an
   AI agent's name with its mark and its status, see [lenses](lenses.md)), its place
@@ -58,7 +72,9 @@ grouped by hub (with more than one) and by host.
   colour: `question`, `permission`, `idle` or `done`, see the core's
   [notifications](https://github.com/notmarkopadjen/muxway/blob/main/docs/features/notifications.md).
   A pane running an AI agent the lens names shows `⟳ working` while it
-  is busy (see [lenses](lenses.md)). A pane its owner parked shows
+  is busy (see [lenses](lenses.md)), and `✓ done`, the check in an
+  outlined chip in the full ink, when its turn ended and it was not set
+  to work again (the listing's `done_at`). A pane its owner parked shows
   `☾ later`, dim, in its place, with what waits underneath dimmed after
   the word (`☾ later · ! permission`), as the header and the inbox show
   it; a tap opens it and wakes it (see

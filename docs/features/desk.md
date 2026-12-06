@@ -52,7 +52,11 @@ a second.
   written and none applied.
 - **Follows**: the hub's desk, when another client changed it (its
   `rev` is at least the phone's own last write's, and it is not what the
-  phone wrote or applied), is applied within a second: the same tiles
+  phone wrote or applied), is applied within a second, or, while the
+  view is in use (a key, a text, the line, a tap on a tile or a change
+  of the arrangement in the last half minute), once it has been quiet
+  that long, the newest desk only and not one the phone overwrote
+  meanwhile: the same tiles
   take the arrangement and the shares; other tiles
   open in their arrangement, the focus staying where it is. The focus is
   the desk's on opening only, so typing on the browser never moves the

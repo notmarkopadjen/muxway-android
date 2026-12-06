@@ -238,6 +238,32 @@ class JsonTest {
     }
 
     @Test
+    fun aTextSaysBriefOnlyWhenAskedAndAKeyNever() {
+        // The field with the flag, none without: a hub that does not know it refuses the text.
+        val with = org.json.JSONObject(Json.text("why did the build fail", brief = true))
+        assertEquals(true, with.getBoolean("brief"))
+        assertEquals("why did the build fail", with.getString("text"))
+        assertFalse(org.json.JSONObject(Json.text("why did the build fail")).has("brief"))
+        assertFalse(org.json.JSONObject(Json.text("y", client = "Pixel 9")).has("brief"))
+        assertFalse(Json.key("Enter").contains("brief"))
+        assertEquals(true, Json.hosts("""{"hosts":[{"name":"alice-laptop","online":true,"brief":true}]}""").single().brief)
+        assertEquals(false, Json.hosts("""{"hosts":[{"name":"alice-laptop","online":true}]}""").single().brief)
+    }
+
+    @Test
+    fun aPaneCarriesWhenItsTurnEndedAndAResizeTheHostsWordThatItIsHeld() {
+        val base = """"host":"alice-laptop","address":"alice-laptop/work/1.0","session":"work","window_index":1,"pane_index":0,"command":"claude","mode":"write""""
+        assertEquals(1767225600L, Json.panes("""{"panes":[{$base,"done_at":1767225600}]}""").single().doneAt)
+        assertEquals(0L, Json.panes("""{"panes":[{$base}]}""").single().doneAt)
+        assertEquals(0L, Json.panes("""{"panes":[{$base,"done_at":-5}]}""").single().doneAt)
+        assertEquals(0L, Json.panes("""{"panes":[{$base,"done_at":"soon"}]}""").single().doneAt)
+        assertTrue(Json.resized("""{"pane":{$base},"held":true}""").held)
+        // Absent where the size was given, and from an agent that never says.
+        assertFalse(Json.resized("""{"pane":{$base}}""").held)
+        assertFalse(Json.resized("""{"pane":{$base},"held":"yes"}""").held)
+    }
+
+    @Test
     fun aSizedLayoutSaysMoveOnlyWhenAskedAndTheAnswerSaysWhenItWasDropped() {
         val layout = "0000,60x36,0,0[60x20,0,0,0,60x15,0,21,1]"
         // The field with the flag, none without: a hub that does not know it refuses the body.

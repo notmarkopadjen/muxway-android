@@ -79,6 +79,7 @@ fun ConnectScreen(model: AppModel) {
     var watch by rememberSaveable { mutableStateOf(saved.watch) }
     var notifyText by rememberSaveable { mutableStateOf(saved.notifyText) }
     var watchAnswer by rememberSaveable { mutableStateOf(saved.watchAnswer) }
+    var watchBrief by rememberSaveable { mutableStateOf(saved.watchBrief) }
     var names by rememberSaveable { mutableStateOf(saved.names) }
     var openWith by rememberSaveable { mutableStateOf(saved.openWith) }
     var openCommand by rememberSaveable { mutableStateOf(saved.openCommand) }
@@ -111,6 +112,7 @@ fun ConnectScreen(model: AppModel) {
                 watch = watch,
                 notifyText = notifyText,
                 watchAnswer = watchAnswer,
+                watchBrief = watchBrief,
                 names = names,
                 openWith = openWith,
                 openCommand = openCommand.trim(),
@@ -202,6 +204,8 @@ fun ConnectScreen(model: AppModel) {
         }
         Toggle("notification text: show what a pane asks on the phone and the watch (bystanders can read it)", notifyText) { notifyText = it }
         Toggle("watch may answer: the watch can send Enter, Esc, y, n, ^C and a spoken line to a pane while this phone is locked", watchAnswer) { watchAnswer = it }
+        // Offered only where some host takes the word; the phone's own line never asks for it.
+        if (model.hosts.any { it.brief }) Toggle("brief answers from the watch: a text the watch sends asks Claude Code for a short answer", watchBrief) { watchBrief = it }
         Toggle("speak: say in the headset what a pane needs, while the panes are followed", speak, "speak") { speak = it }
         if (speak) {
             if (!watch) Text("      nothing is said until watch and notifications is on", color = p.dim)

@@ -87,7 +87,7 @@ fun PanesScreen(model: AppModel) {
                                 for (run in Groups.runs(pulled, groups) { it.key }) {
                                     val rows: @Composable () -> Unit = {
                                         for (pane in run.rows) {
-                                            PaneRow(pane, model.status(pane, now), pane.key in model.selected,
+                                            PaneRow(pane, model.status(pane, now), model.colourOf(pane), pane.key in model.selected,
                                                 onTap = { if (model.selected.isEmpty()) model.openPane(pane.key) else model.toggleSelected(pane.key) },
                                                 onHold = { model.toggleSelected(pane.key) },
                                                 onMail = { model.mailOpen = MailTarget(pane.key) })
@@ -200,7 +200,7 @@ private fun HostRow(name: String, state: String) {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun PaneRow(pane: Pane, status: Lens.Status, selected: Boolean, onTap: () -> Unit, onHold: () -> Unit, onMail: () -> Unit) {
+private fun PaneRow(pane: Pane, status: Lens.Status, colour: String?, selected: Boolean, onTap: () -> Unit, onHold: () -> Unit, onMail: () -> Unit) {
     val p = LocalPalette.current
     val fg = if (selected) p.bg else p.ink
     val bg = if (selected) p.ink else p.bg
@@ -209,9 +209,12 @@ private fun PaneRow(pane: Pane, status: Lens.Status, selected: Boolean, onTap: (
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val dim = if (selected) p.bg.copy(alpha = 0.7f) else p.dim
+        // The directory's mark in its colour, before the write mark; a pane without one keeps its ink.
+        DirMark(colour)
         Text(if (pane.writable) "* " else "  ", color = fg)
         if (status != Lens.Status.QUIET) {
-            Mark(status, pane.attention?.kind, if (selected) p.bg else if (status == Lens.Status.WAITING) p.attention else p.dim)
+            // A turn that ended keeps its check in the full ink; working and later stay dim.
+            Mark(status, pane.attention?.kind, if (selected) p.bg else if (status == Lens.Status.WAITING) p.attention else if (status == Lens.Status.DONE) p.ink else p.dim)
             Text(" ", maxLines = 1)
         }
         PaneName(pane, fg, dim, mail = if (selected) fg else null, onMail = onMail, modifier = Modifier.weight(1f, fill = false))

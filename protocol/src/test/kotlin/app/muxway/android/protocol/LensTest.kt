@@ -16,6 +16,28 @@ class LensTest {
     )
 
     @Test
+    fun aTurnThatEndedIsDoneUnderWaitingAndWorkingAndOnlyForANamedHarness() {
+        val done = pane("claude", "✳ fixing the build").copy(doneAt = now)
+        assertEquals(Lens.Status.DONE, Lens.status(done, null, false))
+        assertEquals("✓", Lens.glyph(Lens.Status.DONE, null))
+        assertEquals("done", Lens.word(Lens.Status.DONE, null))
+        // Waiting and working come first; the mark stays underneath until the harness works again.
+        assertEquals(Lens.Status.WAITING, Lens.status(pane("claude", "", "permission").copy(doneAt = now), null, false))
+        assertEquals(Lens.Status.WORKING, Lens.status(done, "working", false))
+        assertEquals(Lens.Status.WORKING, Lens.status(done, null, true))
+        // An idle notice over a screen that still moves is working, as before.
+        assertEquals(Lens.Status.WORKING, Lens.status(pane("claude", "", "idle").copy(doneAt = now), null, true))
+        // Later is the owner's and wins; a plain shell is no harness; no done_at, no mark.
+        assertEquals(Lens.Status.LATER, Lens.status(done.copy(later = true), null, false))
+        assertEquals(Lens.Status.QUIET, Lens.status(pane("bash", "alice@laptop: ~").copy(doneAt = now), null, false))
+        assertEquals(Lens.Status.QUIET, Lens.status(pane("claude", ""), null, false))
+        // It calls for nothing: the watch's board counts it quiet.
+        val board = Board.rank(listOf(done), now, false) { Lens.status(it, null, false) }
+        assertEquals(listOf(Board.QUIET), board.rows.map { it.state })
+        assertEquals(0, board.waiting)
+    }
+
+    @Test
     fun claudeIsRecognisedByCommandOrTitle() {
         assertTrue(Lens.isClaude(pane("claude", "")))
         assertTrue(Lens.isClaude(pane("node", "✳ muxway")))

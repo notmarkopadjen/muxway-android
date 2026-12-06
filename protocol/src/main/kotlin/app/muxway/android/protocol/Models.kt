@@ -6,9 +6,9 @@ package app.muxway.android.protocol
  * [dir]: and lists a shell pane's directory under them, so its names on the screen are links;
  * [rename]: and names panes for a writer; [later]: and parks panes for later; [mail]: and holds
  * mail for its panes' processes; [move]: a fit never moves panes on it, so a sized layout that
- * means to move them says so.
+ * means to move them says so; [brief]: a text may carry the wish for a brief answer.
  */
-data class Host(val name: String, val online: Boolean, val sessions: Boolean = false, val close: Boolean = false, val keys: Int = 0, val preview: Boolean = false, val hub: String = "", val ask: Boolean = false, val dir: Boolean = false, val rename: Boolean = false, val later: Boolean = false, val mail: Boolean = false, val move: Boolean = false)
+data class Host(val name: String, val online: Boolean, val sessions: Boolean = false, val close: Boolean = false, val keys: Int = 0, val preview: Boolean = false, val hub: String = "", val ask: Boolean = false, val dir: Boolean = false, val rename: Boolean = false, val later: Boolean = false, val mail: Boolean = false, val move: Boolean = false, val brief: Boolean = false)
 
 /** A pane this one wrote or mailed to, or was written to by, in the last ten minutes; [way] is `to`, `from` or `both`. */
 data class Talk(val address: String, val paneId: String, val at: Long, val way: String)
@@ -78,6 +78,8 @@ data class Pane(
     val last: Boolean = false,
     /** The last muxway fit that sized the pane's window, while one holds it; null when nobody does, or from an older hub. */
     val sizedBy: SizedBy? = null,
+    /** When the pane's harness last ended a turn, by the host's clock, until it works again; 0 when the listing carries none. */
+    val doneAt: Long = 0,
 ) {
     val writable get() = mode == "write"
 
@@ -106,9 +108,10 @@ data class SizedBy(val token: String, val client: String, val at: Long, val mine
 /**
  * A resize's answer: the pane as listed, and every pane of its window when the host took the
  * layout. [layoutDropped]: the fit's layout had another shape than the window and did not say
- * move, so the host took the size alone and moved nothing.
+ * move, so the host took the size alone and moved nothing. [held]: the host's own word that it
+ * could not give the size asked; false where it gave it, and from an agent that never says.
  */
-data class Resized(val pane: Pane, val panes: List<Pane> = emptyList(), val layoutDropped: Boolean = false)
+data class Resized(val pane: Pane, val panes: List<Pane> = emptyList(), val layoutDropped: Boolean = false, val held: Boolean = false)
 
 /** [trimmed]: blank rows at the bottom of the screen the host left out of [content]. */
 data class PaneRead(val pane: Pane, val content: String, val etag: String, val trimmed: Int = 0) {

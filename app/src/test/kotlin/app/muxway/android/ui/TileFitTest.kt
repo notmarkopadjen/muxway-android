@@ -75,4 +75,31 @@ class TileFitTest {
         assertEquals(setOf("a/w/0.1"), held(listOf("a/w/1.0", "a/w/0.0", "a/w/0.1"), "a/w/1.0"))
         assertEquals(setOf("a/w/0.0"), held(listOf("a/w/0.1", "a/w/0.0", "b/w/0.0"), "b/w/0.0"))
     }
+
+    @Test
+    fun zoomOutLeavesTheParkedPanesParkedThePaneZoomedFromExcepted() {
+        fun out(focused: String, saved: List<String>?, panes: List<Pane>) = TileFit.zoomOut(focused, saved, panes, windows::getValue, 4)
+        // The window's panes side by side in the listing's order, the pane shown among them.
+        assertEquals(listOf("a/w/0.0", "a/w/0.1", "a/w/0.2"), out("a/w/0.1", null, listed))
+        // A parked neighbour stays in the minimised row: no tile for it, so nothing wakes it.
+        val parked = listed.map { if (it.address == "a/w/0.2") it.copy(later = true) else it }
+        assertEquals(listOf("a/w/0.0", "a/w/0.1"), out("a/w/0.0", null, parked))
+        // The pane zoomed from is shown whatever its mark says.
+        assertEquals(listOf("a/w/0.0", "a/w/0.2"), out("a/w/0.2", null, parked.map { if (it.address == "a/w/0.1") it.copy(later = true) else it }))
+        // Every other pane of the window parked, or none there: the pane stays alone.
+        assertNull(out("a/w/0.0", null, listed.map { if (it.address != "a/w/0.0") it.copy(later = true) else it }))
+        assertNull(out("a/w/1.0", null, listed))
+        // Back to the tiles the zoom came from, less one parked while the view was zoomed in.
+        val from = listOf("a/w/0.0", "a/w/1.0", "b/w/0.0")
+        assertEquals(from, out("a/w/1.0", from, listed))
+        assertEquals(listOf("a/w/0.0", "a/w/1.0"), out("a/w/1.0", from, listed.map { if (it.address == "b/w/0.0") it.copy(later = true) else it }))
+        // With every other of them parked the window's own panes are what is left to open, if any.
+        val gone = listed.map { if (it.address == "a/w/1.0" || it.address == "b/w/0.0") it.copy(later = true) else it }
+        assertEquals(listOf("a/w/0.0", "a/w/0.1", "a/w/0.2"), out("a/w/0.0", from, gone))
+        // Four at most.
+        val five = (0..4).map { pane("a/w/0.$it", "%1$it") }
+        val w = { k: String -> "a/w/0" }
+        assertEquals(4, TileFit.zoomOut("a/w/0.4", null, five, w, 4)!!.size)
+        assertEquals(true, "a/w/0.4" in TileFit.zoomOut("a/w/0.4", null, five, w, 4)!!)
+    }
 }

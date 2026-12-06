@@ -23,6 +23,7 @@ import app.muxway.android.protocol.ApiException
 import app.muxway.android.files.Attachment
 import app.muxway.android.files.Attachments
 import app.muxway.android.protocol.Commands
+import app.muxway.android.protocol.Colours
 import app.muxway.android.protocol.Desk
 import app.muxway.android.protocol.Desks
 import app.muxway.android.protocol.Feed
@@ -114,6 +115,8 @@ class PaneState(val key: String) {
     var fitRetried = false
     var fitted by mutableStateOf(false)
     var fitJob: Job? = null
+    /** The host's own word, on the last fit's answer, that it could not give the size asked. */
+    var fitHeld by mutableStateOf(false)
     /** When the person last typed into or sent a key to the pane from this phone: a touch, for the touched-last rule. */
     var touchedAt by mutableStateOf(0L)
 
@@ -121,7 +124,7 @@ class PaneState(val key: String) {
     fun take(o: PaneState) {
         pane = o.pane; content = o.content; trimmed = o.trimmed; etag = o.etag; error = o.error; updated = o.updated
         changedAt = o.changedAt; read = o.read; ownAt = o.ownAt; paneId = o.paneId
-        fitKey = o.fitKey; fitAt = o.fitAt; fitRetried = o.fitRetried; fitted = o.fitted; touchedAt = o.touchedAt
+        fitKey = o.fitKey; fitAt = o.fitAt; fitRetried = o.fitRetried; fitted = o.fitted; fitHeld = o.fitHeld; touchedAt = o.touchedAt
     }
 
     /** Git's view of the pane's repository, when the host shows one; when it said there is none, until when not to ask again. */
@@ -194,6 +197,15 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         var deskJob: Job? = null
         var deskPending: Desk? = null
 
+        /**
+         * The colours the owner pinned on directories, as the hub's map was last read, and its
+         * tag; kept in memory only. [coloursOff]: the hub has no map (`404`), so the formula
+         * alone colours and nothing is asked again.
+         */
+        var colours by mutableStateOf<Map<String, String>>(emptyMap())
+        var coloursEtag: String? = null
+        var coloursOff = false
+
         /** Whether the hub has a transcriber, asked once per connection with the first listing. */
         var transcriber by mutableStateOf(false)
 
@@ -246,6 +258,9 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             deskAsked = false
             deskWritable = true
             deskPending = null
+            colours = emptyMap()
+            coloursEtag = null
+            coloursOff = false
         }
     }
 
@@ -541,6 +556,19 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     class Opening(val keys: List<String>, val arrangement: String, val tree: WindowLayout.Node?, val weights: Map<String, List<Float>>, val focused: String?)
     var opening: Opening? = null
 
+    /**
+     * When the view was last used here, in milliseconds: a key or a text sent, the line typed
+     * into, a tile tapped or the arrangement changed. Another client's desk is not applied
+     * within [Desks.USE_MS] of it, so the pane being worked in is never taken away.
+     */
+    var usedAt = 0L
+        private set
+
+    fun used() { usedAt = System.currentTimeMillis() }
+
+    /** How long another client's desk still waits for this view to be quiet. */
+    fun deskHoldMs(): Long = Desks.holdMs(usedAt, System.currentTimeMillis())
+
     /** The desk the view opened from, in the view's own words: a view equal to it writes nothing back. */
     private var deskBaseline: Desk? = null
     fun noteDeskBaseline(d: Desk) { deskBaseline = d }
@@ -566,6 +594,33 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     /** The view applied [d]: the hub shows it, nothing to follow or write. */
     fun noteDeskKnown(hub: String, d: Desk) {
         connections.firstOrNull { it.id == hub }?.deskKnown = d
+    }
+
+    /**
+     * The pinned colours, for a hub where the token may write some pane: a reader is told no
+     * directory and the map is a writer's (`403 read_only`), so nothing is asked for one. Asked
+     * with every listing, which an event brings at once, the `colours` event among them; the tag
+     * makes an unchanged map a `304`.
+     */
+    private suspend fun fetchColours(c: Conn) {
+        if (c.coloursOff) return
+        if (c.panes.none { it.writable }) { c.colours = emptyMap(); c.coloursEtag = null; return }
+        try {
+            val got = withContext(Dispatchers.IO) { c.api().colours(c.coloursEtag) } ?: return
+            c.colours = got.first.colours
+            c.coloursEtag = got.second.ifEmpty { null }
+        } catch (e: ApiException) {
+            if (e.code == "unauthorized") tokenRefused(c)
+            // A hub older than the map: the formula alone. A refusal: no pins, asked again later.
+            if (e.code == "not_found") c.coloursOff = true
+            if (e.code == "not_found" || e.code == "read_only") { c.colours = emptyMap(); c.coloursEtag = null }
+        }
+    }
+
+    /** The colour of the pane's directory, by name: the owner's pin, else the formula; null without a directory or under `none`. */
+    fun colourOf(pane: Pane?): String? {
+        val cwd = pane?.cwd ?: return null
+        return Colours.of(cwd, connections.firstOrNull { it.id == pane.hub }?.colours ?: emptyMap())
     }
 
     private suspend fun fetchDesk(c: Conn) {
@@ -913,6 +968,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                 // A link's pane first: a link to a view goes where it points, the desk waits.
                 openPending()
                 fetchDesk(c)
+                fetchColours(c)
             } catch (e: ApiException) {
                 c.listError = e.message
                 if (e.code == "unauthorized") tokenRefused(c)
@@ -1138,6 +1194,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                     v.fitKey = sizeKey
                     v.fitAt = System.currentTimeMillis()
                     v.fitted = true
+                    v.fitHeld = r.held
                     v.pane = r.pane.copy(hub = Keys.hub(key))
                     v.etag = null
                     for (m in mates) views[m]?.let { if (it !== v) { it.ownAt = v.ownAt; it.etag = null } }
@@ -1232,6 +1289,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         v.fitKey = ""
         v.fitAt = 0L
         v.fitRetried = false
+        v.fitHeld = false
         if (!v.fitted) return
         v.fitted = false
         v.ownAt = System.currentTimeMillis() / 1000
@@ -1641,6 +1699,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     private fun send(key: String, action: (Api, String) -> PaneRead?): Boolean {
         val v = view(key)
         if (v.busy) return false
+        used()
         // What the pane prints next is this client's doing, not the program working on its own.
         v.ownAt = System.currentTimeMillis() / 1000
         viewModelScope.launch {

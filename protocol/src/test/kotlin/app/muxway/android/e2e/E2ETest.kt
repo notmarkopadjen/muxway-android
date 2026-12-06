@@ -5,6 +5,8 @@ import app.muxway.android.protocol.Api
 import app.muxway.android.protocol.Wheel
 import app.muxway.android.protocol.WheelQueue
 import app.muxway.android.protocol.ApiException
+import app.muxway.android.protocol.ColourMap
+import app.muxway.android.protocol.Colours
 import app.muxway.android.protocol.Commands
 import app.muxway.android.protocol.Suggest
 import app.muxway.android.protocol.OpenMode
@@ -23,6 +25,7 @@ import app.muxway.android.protocol.Keyboard
 import app.muxway.android.protocol.Feed
 import app.muxway.android.protocol.Lens
 import app.muxway.android.protocol.MailRows
+import app.muxway.android.protocol.Pane
 import app.muxway.android.protocol.Shares
 import app.muxway.android.protocol.WatchGate
 import app.muxway.android.protocol.WindowLayout
@@ -1753,6 +1756,146 @@ class E2ETest {
         assertEquals("$HOST/work/0", again.window)
         assertEquals("$HOST/work/0.0", again.focused)
         assertEquals("desk · the window $HOST/work/0", Desks.words(again))
+    }
+
+    /** A raw GET with the bearer token (none when empty), as any client would send it; the status. */
+    private fun status(tok: String, path: String): Int {
+        val c = java.net.URL("${core.url}$path").openConnection() as java.net.HttpURLConnection
+        if (tok.isNotEmpty()) c.setRequestProperty("Authorization", "Bearer $tok")
+        return c.responseCode
+    }
+
+    @Test
+    fun s44_theColourMapIsAWritersAndAReaderIsRefused() {
+        val (api, tok) = setup()
+        assumeTrue("hub without the colour map", status(tok, "/v1/colours") != 404)
+        // The map holds the owner's directories: a reader is refused, as is a request with no token.
+        val readerTok = core.token(write = null)
+        val reader = Api(relay.url, readerTok, "muxway-android-e2e")
+        assertEquals("read_only", assertThrows(ApiException::class.java) { reader.colours(null) }.code)
+        assertEquals(401, status("", "/v1/colours"))
+        assertEquals(401, status("mxt_" + "A".repeat(43), "/v1/colours"))
+        // Nothing written yet: an empty map at revision 0, and its tag answers unchanged.
+        val (empty, etag) = api.colours(null)!!
+        assertEquals(ColourMap(), empty)
+        assertNull(api.colours(etag))
+        // Pins written by another client are read back, a pin of none among them.
+        val pins = """{"/home/alice/src/app":"mint","/home/alice/tmp":"none"}"""
+        assertEquals(200, raw(tok, "PUT", "/v1/colours", """{"colours":$pins,"rev":${empty.rev}}"""))
+        val (read, etag2) = api.colours(etag)!!
+        assertEquals(mapOf("/home/alice/src/app" to "mint", "/home/alice/tmp" to "none"), read.colours)
+        assertEquals(empty.rev + 1, read.rev)
+        assertEquals("mint", Colours.of("/home/alice/src/app", read.colours))
+        assertNull(Colours.of("/home/alice/tmp", read.colours))
+        // A name outside the table, a relative path, a path that climbs: the hub keeps none of
+        // them, a reader writes nothing, and the map is as it was.
+        for (bad in listOf("""{"/home/alice/src/app":"crimson"}""", """{"src/app":"gold"}""", """{"/home/alice/../bob":"gold"}""")) {
+            assertEquals(bad, 400, raw(tok, "PUT", "/v1/colours", """{"colours":$bad,"rev":${read.rev}}"""))
+        }
+        assertEquals(403, raw(readerTok, "PUT", "/v1/colours", """{"colours":{},"rev":${read.rev}}"""))
+        assertNull(api.colours(etag2))
+        // The listing tells a reader no directory, so there is nothing of the map it could use.
+        assertNull(reader.panes().single().cwd)
+    }
+
+    @Test
+    fun s45_briefGoesWithATextOnlyToAHostThatListsItAndAddsNothingToWhatIsTyped() {
+        val (api, tok) = setup()
+        val address = "$HOST/work/0.0"
+        assumeTrue("host without brief answers", api.hosts().single { it.name == HOST }.brief)
+        // The text is typed exactly as without the flag.
+        api.type(address, "echo brief-ok", brief = true)
+        waitPane("$ echo brief-ok")
+        assertFalse(core.pane().contains("brief\":"))
+        assertEquals(1, Regex("brief").findAll(core.pane()).count())
+        // It is a boolean, and goes with a text alone: with a key or the mouse nothing is typed.
+        assertEquals(400, post(tok, address, """{"text":"x","brief":"yes"}"""))
+        assertEquals(400, post(tok, address, """{"key":"Enter","brief":true}"""))
+        assertEquals(400, post(tok, address, """{"key":"Enter","brief":false}"""))
+        assertEquals(400, post(tok, address, """{"mouse":{"button":"left","x":1,"y":1},"brief":true}"""))
+        // It needs the write grant and nothing beyond it: a reader's text is refused with or without.
+        val readerTok = core.token(write = null)
+        assertEquals(403, post(readerTok, address, """{"text":"x","brief":true}"""))
+        Thread.sleep(300)
+        assertEquals("$ echo brief-ok", core.pane().trim())
+    }
+
+    @Test
+    fun f44_aPinChangesThePanesColourAndTheEventSaysSo() {
+        val (root, repo) = repoUnderRoot()
+        val (api, tok) = setup(preview = root)
+        assumeTrue("hub without the colour map", status(tok, "/v1/colours") != 404)
+        core.cdTo("work:0.0", repo)
+        waitFor("cwd listed") { api.panes().single().cwd != null }
+        val cwd = api.panes().single().cwd!!
+        // No pin: the colour is the formula's, worked out from the path alone.
+        val (map, etag) = api.colours(null)!!
+        val formula = Colours.ofPath(cwd)
+        assertEquals(formula, Colours.of(cwd, map.colours))
+        // Another client pins another colour on that exact directory: an event says the map
+        // changed, naming no pane, and the pane takes the pin.
+        val other = Colours.NAMES.first { it != formula }
+        val cursor = api.events(null, 0).next
+        assertEquals(200, raw(tok, "PUT", "/v1/colours", org.json.JSONObject().put("colours", org.json.JSONObject().put(cwd, other)).put("rev", map.rev).toString()))
+        val ev = api.events(cursor, 5).events.first { it.kind == "colours" }
+        assertEquals("", ev.address)
+        val (pinned, etag2) = api.colours(etag)!!
+        assertEquals(ev.text, pinned.rev.toString())
+        assertEquals(other, Colours.of(cwd, pinned.colours))
+        // none takes the colour away; a write at a revision that moved is refused, and nothing changes.
+        assertEquals(409, raw(tok, "PUT", "/v1/colours", """{"colours":{},"rev":${map.rev}}"""))
+        assertEquals(200, raw(tok, "PUT", "/v1/colours", org.json.JSONObject().put("colours", org.json.JSONObject().put(cwd, "none")).put("rev", pinned.rev).toString()))
+        val (none, _) = api.colours(etag2)!!
+        assertNull(Colours.of(cwd, none.colours))
+        // The event is a revision and nothing else: no path and no colour travels with it, and a
+        // reader, who may hear it, is still refused the map.
+        for (e in api.events(cursor, 0).events.filter { it.kind == "colours" }) assertTrue(e.text, e.text.all { it.isDigit() })
+        val reader = Api(relay.url, core.token(write = null), "muxway-android-e2e")
+        assertEquals("read_only", assertThrows(ApiException::class.java) { reader.colours(null) }.code)
+    }
+
+    @Test
+    fun f45_aResizeTheHostCannotGiveSaysHeld() {
+        val (api, _) = setup()
+        val address = "$HOST/work/0.0"
+        // Four panes side by side cannot be 40 columns wide: the floor under them needs more.
+        repeat(3) { core.tmux("split-window", "-h", "-t", "work:0.0") }
+        core.tmux("select-layout", "-t", "work:0", "even-horizontal")
+        val narrow = api.resize(address, 40, 30, window = true)
+        assumeTrue("agent that never says held", narrow.held)
+        assertTrue(narrow.pane.width >= 20)
+        // The word settles it for the tile; a size that was given carries none.
+        Thread.sleep(1_100)
+        val wide = api.resize(address, 200, 30, window = true)
+        assertFalse(wide.held)
+        api.release(address)
+    }
+
+    @Test
+    fun f46_aTurnThatEndedIsListedDoneUntilTheHarnessWorksAgain() {
+        val (api, _) = setup()
+        val address = "$HOST/work/0.0"
+        assertEquals(0L, api.panes().single().doneAt)
+        val before = System.currentTimeMillis() / 1000
+        core.notify("done", "the turn ended")
+        waitFor("the notice listed") { api.panes().single().attention != null }
+        val waiting = api.panes().single()
+        assumeTrue("agent that never says done_at", waiting.doneAt > 0)
+        assertTrue(waiting.doneAt >= before - 5 && waiting.doneAt <= System.currentTimeMillis() / 1000 + 5)
+        // While the notice stands the pane waits; done is what is left when it was looked at.
+        val asClaude = { p: Pane -> p.copy(command = "claude") }
+        assertEquals(Lens.Status.WAITING, Lens.status(asClaude(waiting), null, false))
+        api.key(address, "Down")
+        waitFor("the notice cleared") { api.panes().single().attention == null }
+        val done = api.panes().single()
+        assertEquals(waiting.doneAt, done.doneAt)
+        assertEquals(Lens.Status.DONE, Lens.status(asClaude(done), null, false))
+        // A plain shell is no harness: its row stays quiet, and nothing of it is in the inbox.
+        assertEquals(Lens.Status.QUIET, Lens.status(done, null, false))
+        assertTrue(api.inbox().isEmpty())
+        // Set to work again, the mark goes.
+        core.notify("working", "")
+        waitFor("the mark gone") { api.panes().single().doneAt == 0L }
     }
 
     @Test

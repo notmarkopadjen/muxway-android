@@ -118,4 +118,19 @@ class DeskTest {
         assertEquals("", Json.desk("""{"desk":{"view":"window","window":"../x"}}""").window)
         assertEquals("alice-laptop/work/0", Json.desk("""{"desk":{"view":"window","window":"alice-laptop/work/0"}}""").window)
     }
+
+    @Test
+    fun aViewInUseHoldsAnotherClientsDeskForHalfAMinuteFromTheLastUse() {
+        val used = 1_767_225_600_000L
+        assertEquals(30_000L, Desks.USE_MS)
+        assertEquals(30_000L, Desks.holdMs(used, used))
+        assertEquals(29_000L, Desks.holdMs(used, used + 1_000))
+        assertEquals(1L, Desks.holdMs(used, used + 29_999))
+        // Quiet again: applied at once.
+        assertEquals(0L, Desks.holdMs(used, used + 30_000))
+        assertEquals(0L, Desks.holdMs(used, used + 600_000))
+        // A view never used holds nothing; a clock that went back does not hold for ever.
+        assertEquals(0L, Desks.holdMs(0L, used))
+        assertEquals(30_000L, Desks.holdMs(used, used - 3_600_000))
+    }
 }

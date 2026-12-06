@@ -27,7 +27,13 @@ focused pane.
   program says of itself (see [lenses](lenses.md)). Each tab is **painted with its state** from
   the [lens](lenses.md): the attention colour when the pane waits
   for you (`!` `?` `z` `✓`, pulsing), plain otherwise, with the turning
-  ring (`⟳`) while it works. Selection never changes the colour: the open pane has a thick
+  ring (`⟳`) while it works and the check in an outlined chip (`✓`,
+  still) when its turn ended. Before the name stands the **directory's
+  mark**, `▌` in the directory's colour (see [the list](panes.md)): the
+  strip is never grouped, so the colour is what ties a tab back to its
+  project; a chip of the minimised row carries it too, and a tile's
+  header has it as a rule two pixels wide at its left edge. A pane
+  without a directory has none. Selection never changes the colour: the open pane has a thick
   border and its name in bold. Tapping another tab switches to that pane.
   The strip scrolls when the tabs do not fit and keeps the focused one in
   view, with several panes open as well. The tabs of a group (panes that
@@ -153,6 +159,11 @@ focused pane.
   the tiles it came from; `⊡` from that pane goes back to them, in
   their places and arrangement; from a pane opened alone, it opens the
   window's panes side by side in the window's order (four at most).
+  The panes parked for later stay in the minimised row either way, the
+  pane zoomed from excepted: a pane parked while the view was zoomed in
+  does not come back with the others, a parked neighbour gets no tile
+  and none is woken; with every other pane of the window parked the
+  pane stays alone and `⊡` is not offered (`TileFit.zoomOut`).
   The arrangement is the phone's own and never reaches the host, except
   when the tiles are every pane of one window: then they **follow the
   host** (the listing's `window_layout` becomes the tree and its shares,
@@ -207,7 +218,12 @@ focused pane.
   change of the tiles, the focus, the arrangement or a split's shares
   it is written to the focused tile's hub, and another
   client's change to the desk is followed within a second, the focus
-  excepted.
+  excepted. **A view in use is not moved**: a key or a text sent, the
+  line typed into, a tile tapped or the arrangement changed marks the
+  view used, and another client's desk is not applied within half a
+  minute of the last of them (`Desks.holdMs`); the newest one is
+  applied when the view is quiet again, unless this phone wrote the
+  desk in between. Scrolling a pane's history is not use.
 - The line under the input shows the time of the last successful read, or
   the error.
 
@@ -243,7 +259,12 @@ flowchart LR
   keyboard goes. If another terminal sizes the window meanwhile, the
   phone sends its size once more after twenty seconds and then leaves it,
   because two clients fitting one tmux window can only fight: the header
-  shows the host's size in the alert colour with "held". A held tile is
+  shows the host's size in the alert colour with "held". **Held is the
+  host's word**: a resize the host could not give answers
+  `"held": true`, and the tile says so on that alone; where the answer
+  carries no such word (the size was given, or the agent is older) the
+  size that came back is compared with the one asked, as before
+  (`TileFit.heldSize`). A held tile is
   drawn scaled to the tile: the text shrinks until the
   host's columns fit and no row is cut twice; what the phone asks of
   the host stays the cells that fit at the **text** setting, so a tile
