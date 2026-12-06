@@ -7,7 +7,7 @@ import org.json.JSONObject
 /** The hub's JSON, read defensively: a missing field is a default, a wrong type is an error. */
 object Json {
     fun hosts(body: String): List<Host> = parse(body) { o ->
-        list(o.optJSONArray("hosts")) { Host(it.optString("name"), it.optBoolean("online"), it.optBoolean("sessions"), it.optBoolean("close"), it.optInt("keys"), it.optBoolean("preview"), ask = it.optBoolean("ask"), dir = it.optBoolean("dir"), rename = it.optBoolean("rename"), later = it.optBoolean("later"), mail = it.optBoolean("mail")) }
+        list(o.optJSONArray("hosts")) { Host(it.optString("name"), it.optBoolean("online"), it.optBoolean("sessions"), it.optBoolean("close"), it.optInt("keys"), it.optBoolean("preview"), ask = it.optBoolean("ask"), dir = it.optBoolean("dir"), rename = it.optBoolean("rename"), later = it.optBoolean("later"), mail = it.optBoolean("mail"), move = it.optBoolean("move")) }
     }
 
     fun panes(body: String): List<Pane> = parse(body) { o -> list(o.optJSONArray("panes")) { pane(it) } }
@@ -276,11 +276,12 @@ object Json {
 
     /**
      * A resize: the pane alone, or its whole window, with the pane zoomed over its siblings or
-     * laid out as [layout] says.
+     * laid out as [layout] says. [move] goes only with a layout, and only where the caller found
+     * the host lists it: a hub that does not know the field refuses the whole request.
      */
-    fun size(cols: Int, rows: Int, window: Boolean = false, zoom: Boolean = false, layout: String? = null, client: String? = null): String =
+    fun size(cols: Int, rows: Int, window: Boolean = false, zoom: Boolean = false, layout: String? = null, client: String? = null, move: Boolean = false): String =
         JSONObject().put("cols", cols).put("rows", rows)
-            .apply { if (window) { put("scope", "window"); if (zoom) put("zoom", true); if (layout != null) put("layout", layout) } }
+            .apply { if (window) { put("scope", "window"); if (zoom) put("zoom", true); if (layout != null) { put("layout", layout); if (move) put("move", true) } } }
             .apply { if (!client.isNullOrEmpty()) put("client", client) }
             .toString()
 
@@ -299,7 +300,7 @@ object Json {
     fun later(on: Boolean): String = JSONObject().put("later", on).toString()
 
     /** The pane an answer carries, after a resize, a split or a new session, and the window's panes when it lists them. */
-    fun resized(body: String): Resized = parse(body) { o -> Resized(pane(o.getJSONObject("pane")), list(o.optJSONArray("panes")) { pane(it) }) }
+    fun resized(body: String): Resized = parse(body) { o -> Resized(pane(o.getJSONObject("pane")), list(o.optJSONArray("panes")) { pane(it) }, o.optBoolean("layout_dropped")) }
 
     private fun pane(o: JSONObject): Pane {
         val a = o.optJSONObject("attention")
