@@ -1166,7 +1166,10 @@ class AppModel(app: Application) : AndroidViewModel(app) {
      */
     /**
      * With a [layout] the whole window is laid out as the tiles are, [mates] being the tiles'
-     * keys, re-read after; when the host moved panes the tiles follow them by id.
+     * keys, re-read after; when the host moved panes the tiles follow them by id. That fit
+     * means to move the window's panes, and says so where the pane's host lists `move`; a host
+     * that dropped the layout all the same had another window than the one listed here, so the
+     * listing is read again.
      */
     fun fit(key: String, cols: Int, rows: Int, again: Boolean = false, window: Boolean = false, zoom: Boolean = false, layout: String? = null, mates: List<String> = emptyList()) {
         val v = view(key)
@@ -1187,7 +1190,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             while (true) {
                 try {
                     v.ownAt = System.currentTimeMillis() / 1000
-                    val r = withContext(Dispatchers.IO) { api(key).resize(v.address, cols, rows, window, zoom, layout, clientLabel) }
+                    val r = withContext(Dispatchers.IO) { api(key).resize(v.address, cols, rows, window, zoom, layout, clientLabel, move = layout != null && hostMoves(key)) }
                     v.fitKey = sizeKey
                     v.fitAt = System.currentTimeMillis()
                     v.fitted = true
@@ -1199,6 +1202,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                     val lead = moved[key] ?: key
                     pollOnce(lead)
                     for (m in mates) (moved[m] ?: m).let { if (it != lead) launch { pollOnce(it) } }
+                    if (r.layoutDropped) refreshList(conn(key))
                     return@launch
                 } catch (e: ApiException) {
                     if (e.code == "rate_limited" && tries++ < 3) { delay(1100); continue }
@@ -1488,6 +1492,9 @@ class AppModel(app: Application) : AndroidViewModel(app) {
 
     /** Whether the pane's host names panes for writers. */
     fun hostRenames(key: String): Boolean = hostOf(key)?.rename == true
+
+    /** Whether a fit never moves panes on the pane's host: a sized layout moves them only when it says so. */
+    fun hostMoves(key: String): Boolean = hostOf(key)?.move == true
 
     /** Whether the pane's host parks panes for later. */
     fun hostParks(key: String): Boolean = hostOf(key)?.later == true

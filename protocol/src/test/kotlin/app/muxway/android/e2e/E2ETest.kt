@@ -241,21 +241,45 @@ class E2ETest {
         val stacked = WindowLayout.Node.Split(false, listOf(WindowLayout.Node.Leaf(0), WindowLayout.Node.Leaf(1)))
         val sizes = listOf(WindowLayout.Size(60, 20), WindowLayout.Size(60, 15))
         val before = core.layout()
+        // On a host that lists move a fit never moves panes: a layout that means to says so.
+        // A host that does not moves them by the layout's shape, and its hub may not know the field.
+        val moves = api.hosts().single { it.name == HOST }.move
+        val say = if (moves) ""","move":true""" else ""
         // A stranger's id (the agent's bad_input), a pane left out (a move the hub reads as not
         // allowed), the pane scope, a layout past the cap: all refused, nothing moved.
         val stranger = WindowLayout.exact(stacked, sizes, listOf(ids[0], "%999")).layout
         assertEquals(400, post(tok, address, """{"cols":60,"rows":36,"scope":"window","layout":"$stranger"}""", "resize"))
         val one = WindowLayout.exact(WindowLayout.Node.Leaf(0), sizes.take(1), ids.take(1)).layout
-        assertEquals(403, post(tok, address, """{"cols":60,"rows":20,"scope":"window","layout":"$one"}""", "resize"))
+        assertEquals(403, post(tok, address, """{"cols":60,"rows":20,"scope":"window","layout":"$one"$say}""", "resize"))
         val both = WindowLayout.exact(stacked, sizes, ids)
+        if (moves) {
+            // Without the word the same layout is a fit, which the agent reads against the live
+            // window: it does not name the window's panes. Move goes with a layout and the window scope.
+            assertEquals(400, post(tok, address, """{"cols":60,"rows":20,"scope":"window","layout":"$one"}""", "resize"))
+            assertEquals(400, post(tok, address, """{"cols":60,"rows":36,"scope":"window","move":true}""", "resize"))
+            assertEquals(400, post(tok, address, """{"cols":60,"rows":36,"layout":"${both.layout}","move":true}""", "resize"))
+        }
         assertEquals(400, post(tok, address, """{"cols":60,"rows":36,"layout":"${both.layout}"}""", "resize"))
         assertEquals(400, post(tok, address, """{"cols":60,"rows":36,"scope":"window","layout":"0000,${"1x1,0,0,1,".repeat(300)}"}""", "resize"))
         assertEquals(before, core.layout())
         // A token that may write only one pane of the window sizes it but does not move its panes.
         val partial = Api(relay.url, core.token(write = address), "muxway-android-e2e")
-        val e = assertThrows(ApiException::class.java) { partial.resize(address, both.cols, both.rows, window = true, layout = both.layout) }
+        val e = assertThrows(ApiException::class.java) { partial.resize(address, both.cols, both.rows, window = true, layout = both.layout, move = moves) }
         assertEquals("read_only", e.code)
         assertEquals(before, core.layout())
+        if (moves) {
+            // The same layout as a fit, with no move: the size is taken, the layout dropped, and
+            // the panes stay side by side where they were, for that token and for one that may move them.
+            val places = api.panes().map { it.address to it.paneId }
+            val dropped = partial.resize(address, both.cols, both.rows, window = true, layout = both.layout)
+            assertTrue(dropped.layoutDropped)
+            assertTrue(dropped.panes.isEmpty())
+            assertTrue(core.layout(), core.layout().contains("{") && !core.layout().contains("["))
+            Thread.sleep(1_100)
+            assertTrue(api.resize(address, both.cols, both.rows, window = true, layout = both.layout).layoutDropped)
+            assertTrue(core.layout(), core.layout().contains("{") && !core.layout().contains("["))
+            assertEquals(places, api.panes().map { it.address to it.paneId })
+        }
     }
 
     @Test
@@ -770,7 +794,11 @@ class E2ETest {
         val exact = WindowLayout.exact(stacked, sizes, ids)
         assertEquals(60, exact.cols)
         assertEquals(36, exact.rows)
-        val r = api.resize(address, exact.cols, exact.rows, window = true, layout = exact.layout)
+        // The tiles' fit means to move the panes, and says so to a host that lists move, as the
+        // app does (AppModel.fit); to no other, whose hub may not know the field.
+        val moves = api.hosts().single { it.name == HOST }.move
+        val r = api.resize(address, exact.cols, exact.rows, window = true, layout = exact.layout, move = moves)
+        assertFalse(r.layoutDropped)
         assertEquals(60, r.pane.width)
         assertEquals(20, r.pane.height)
         waitFor("tmux stacks the panes") { core.layout().contains("[") }
@@ -780,7 +808,7 @@ class E2ETest {
         // The tiles swapped: the panes move on the host, and the answer lists them at their new addresses.
         Thread.sleep(1_100)
         val swapped = WindowLayout.exact(stacked, sizes, ids.reversed())
-        val m = api.resize(address, swapped.cols, swapped.rows, window = true, layout = swapped.layout)
+        val m = api.resize(address, swapped.cols, swapped.rows, window = true, layout = swapped.layout, move = moves)
         assertEquals(2, m.panes.size)
         assertEquals(ids[1], m.panes.first { it.address == address }.paneId)
         waitFor("the listing follows") { api.panes().first().paneId == ids[1] }

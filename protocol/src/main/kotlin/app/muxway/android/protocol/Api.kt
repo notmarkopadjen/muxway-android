@@ -138,15 +138,19 @@ class Api(private val baseUrl: String, private val token: String, private val us
      * With [window] the whole window takes the size, and with [zoom] the pane is shown alone in
      * it, as tmux's own zoom does, so no neighbour is squeezed. A [layout], with the window
      * scope only, lays the window's panes out as the tiles are: a tmux layout string naming
-     * exactly the window's panes; when it moves them the answer lists them all.
+     * exactly the window's panes; the answer then lists them all. On a host that lists `move`
+     * a layout of another shape than the window moves its panes only with [move], and without
+     * it is dropped ([Resized.layoutDropped]); [move] is for such a host alone, since a hub
+     * that does not know the field refuses the request.
      */
-    fun resize(address: String, cols: Int, rows: Int, window: Boolean = false, zoom: Boolean = false, layout: String? = null, client: String? = null): Resized {
+    fun resize(address: String, cols: Int, rows: Int, window: Boolean = false, zoom: Boolean = false, layout: String? = null, client: String? = null, move: Boolean = false): Resized {
         require(cols in 20..500 && rows in 5..300) { "size" }
         if (layout != null) {
             require(window && layout.length <= WindowLayout.MAX_BYTES && LAYOUT.matches(layout)) { "layout" }
         }
+        require(!move || layout != null) { "move" }
         if (client != null) require(client == Label.of(client)) { "client" }
-        return Json.resized(post("panes/${encode(address)}/resize", Json.size(cols, rows, window, zoom, layout, client)).body)
+        return Json.resized(post("panes/${encode(address)}/resize", Json.size(cols, rows, window, zoom, layout, client, move)).body)
     }
 
     /** Lays the pane's window out as [layout] at the size it has, with fit off; the window's panes when they moved. */
