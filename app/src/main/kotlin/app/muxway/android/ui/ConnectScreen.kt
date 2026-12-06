@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -38,11 +39,13 @@ import app.muxway.android.store.SettingsStore
 import app.muxway.android.store.Theme
 import androidx.compose.ui.platform.testTag
 import app.muxway.android.protocol.OpenMode
+import app.muxway.android.protocol.Speech
+import app.muxway.android.watch.Speaker
 
 @Composable
-private fun Toggle(label: String, on: Boolean, onChange: (Boolean) -> Unit) {
+private fun Toggle(label: String, on: Boolean, tag: String = "", onChange: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().padding(vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-        Btn(if (on) "[x]" else "[ ]", { onChange(!on) })
+        Btn(if (on) "[x]" else "[ ]", { onChange(!on) }, modifier = if (tag.isEmpty()) Modifier else Modifier.testTag(tag))
         Text(" $label", color = LocalPalette.current.ink)
     }
 }
@@ -81,6 +84,9 @@ fun ConnectScreen(model: AppModel) {
     var openWith by rememberSaveable { mutableStateOf(saved.openWith) }
     var openCommand by rememberSaveable { mutableStateOf(saved.openCommand) }
     var suggest by rememberSaveable { mutableStateOf(saved.suggest) }
+    var speak by rememberSaveable { mutableStateOf(saved.speak) }
+    var speakKinds by rememberSaveable { mutableStateOf(Speech.store(saved.speakKinds)) }
+    var speakLoud by rememberSaveable { mutableStateOf(saved.speakLoud) }
     val context = LocalContext.current
     val askNotifications = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
 
@@ -111,6 +117,9 @@ fun ConnectScreen(model: AppModel) {
                 openWith = openWith,
                 openCommand = openCommand.trim(),
                 suggest = suggest,
+                speak = speak,
+                speakKinds = Speech.kinds(speakKinds),
+                speakLoud = speakLoud,
             ),
         )
         if (model.hasToken) model.back()
@@ -197,6 +206,19 @@ fun ConnectScreen(model: AppModel) {
         Toggle("watch may answer: the watch can send Enter, Esc, y, n, ^C and a spoken line to a pane while this phone is locked", watchAnswer) { watchAnswer = it }
         // Offered only where some host takes the word; the phone's own line never asks for it.
         if (model.hosts.any { it.brief }) Toggle("brief answers from the watch: a text the watch sends asks Claude Code for a short answer", watchBrief) { watchBrief = it }
+        Toggle("speak: say in the headset what a pane needs, while the panes are followed", speak, "speak") { speak = it }
+        if (speak) {
+            if (!watch) Text("      nothing is said until watch and notifications is on", color = p.dim)
+            Speaker.mute?.let { Text("      $it; nothing is said", color = p.dim, modifier = Modifier.testTag("speak-mute")) }
+            Row(Modifier.fillMaxWidth().padding(start = 24.dp), verticalAlignment = Alignment.CenterVertically) {
+                val on = Speech.kinds(speakKinds)
+                for (k in Speech.KINDS) {
+                    Btn((if (k in on) "[x] " else "[ ] ") + k, { speakKinds = Speech.store(if (k in on) on - k else on + k) }, modifier = Modifier.testTag("speak-$k"))
+                    Spacer(Modifier.width(6.dp))
+                }
+            }
+            Toggle("    also on the phone's loudspeaker (bystanders hear it; the text only with notification text)", speakLoud, "speak-loud") { speakLoud = it }
+        }
         Rule(Modifier.padding(vertical = 6.dp))
         var help by remember { mutableStateOf(false) }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {

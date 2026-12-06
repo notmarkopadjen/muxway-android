@@ -38,6 +38,9 @@ shade, the tile, the [inbox](inbox.md) or the wrist.
   shows `paused` until it is switched on again.
 - Wear OS bridges these to a watch without the muxway watch app; with it,
   the [watch](watch.md) shows the board instead.
+- With **speak** on, the same service says in the headset what starts
+  to wait; see [the ear](ear.md). The ongoing notification then has a
+  second action, **hush**.
 
 ```mermaid
 sequenceDiagram
