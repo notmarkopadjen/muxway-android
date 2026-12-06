@@ -301,5 +301,11 @@ them, the `app` and `wear` unit tests inside the run; the secret search
 clean (239 secrets in 214 logs, none found). The UI tests still not
 run.
 
+After the ear (pull request 138) was merged and `main` merged in again
+(2026-12-06, commit `34ca388`, run `20261206-172352-34ca388`, core
+`7983a1b`): 410 tests, 0 failed, 0 skipped; the secret search clean.
+The ear says nothing for a pane that is *done*: it reads the board's
+waiting rows, and the board counts done as quiet.
+
 The run on `main` after the merge is recorded as a `test-run` issue by
 the workflow.
