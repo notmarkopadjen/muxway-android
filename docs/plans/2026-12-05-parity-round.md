@@ -294,5 +294,12 @@ skipped; the secret search clean (238 secrets in 214 logs, none found).
 - Not run: the UI tests, `FlowTest`, the new one among them. No device.
   They compile (`:app:compileDebugAndroidTestKotlin`).
 
+After pull request 139 was merged and `main` merged in here
+(2026-12-06, commit `f82ed01`, run `20261206-171332-f82ed01`, core
+`7983a1b`): 399 tests, 0 failed, 0 skipped, `s04e` and `f25` among
+them, the `app` and `wear` unit tests inside the run; the secret search
+clean (239 secrets in 214 logs, none found). The UI tests still not
+run.
+
 The run on `main` after the merge is recorded as a `test-run` issue by
 the workflow.
