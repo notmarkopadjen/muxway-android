@@ -18,7 +18,7 @@ flowchart LR
         M --> F[files: Attachments]
         M --> S[store: SettingsStore, Vault]
         S --> KS[(Android Keystore)]
-        W[watch: AttentionService, Notifier, WatchBridge]
+        W[watch: AttentionService, Notifier, WatchBridge, Speaker]
     end
     subgraph wear[wear: the watch]
         L[BoardListenerService] --> C[complications, tile, list, OpenPaneActivity]
@@ -127,6 +127,7 @@ sequenceDiagram
     loop while the watch setting is on
         S->>H: GET /v1/events?wait=30, then GET /v1/panes
         S->>S: Board.rank, notifications
+        S->>S: Speech.next: the lines for the ear, to the Speaker (with the speak setting)
         S->>W: Data Layer /board
     end
     W->>S: /pane/read, /pane/key, /pane/text, /pane/answer, a clip (WatchRequests → WatchGate)
@@ -136,7 +137,7 @@ sequenceDiagram
     A->>A: openLink: grammar, listed? then View
 ```
 
-See [features/watch.md](features/watch.md) and [features/notifications.md](features/notifications.md).
+See [features/watch.md](features/watch.md), [features/notifications.md](features/notifications.md) and [features/ear.md](features/ear.md).
 
 ## Protocol features used
 

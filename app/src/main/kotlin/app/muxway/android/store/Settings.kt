@@ -2,6 +2,7 @@ package app.muxway.android.store
 
 import android.content.Context
 import app.muxway.android.protocol.OpenMode
+import app.muxway.android.protocol.Speech
 
 enum class Theme { AMBER, GREEN, PAPER }
 
@@ -26,6 +27,10 @@ data class Settings(
     val openCommand: String = "",
     /** The ghost word after what is typed into a shell pane; off for a host shell that draws its own. */
     val suggest: Boolean = true,
+    /** The ear: say what a pane needs, which kinds, and whether the loudspeaker may too. */
+    val speak: Boolean = false,
+    val speakKinds: Set<String> = Speech.DEFAULT_KINDS,
+    val speakLoud: Boolean = false,
 ) {
     /** The hub in use, and its URL; empty until one is added. */
     val hub: Hub? get() = hubs.firstOrNull { it.id == current }
@@ -69,6 +74,9 @@ class SettingsStore(context: Context) {
             openWith = runCatching { OpenMode.valueOf(prefs.getString("open_with", d.openWith.name)!!) }.getOrDefault(d.openWith),
             openCommand = (prefs.getString("open_command", d.openCommand) ?: "").take(OPEN_COMMAND_MAX),
             suggest = prefs.getBoolean("suggest", d.suggest),
+            speak = prefs.getBoolean("speak", d.speak),
+            speakKinds = Speech.kinds(prefs.getString("speak_kinds", null)),
+            speakLoud = prefs.getBoolean("speak_loud", d.speakLoud),
         )
     }
 
@@ -92,6 +100,9 @@ class SettingsStore(context: Context) {
             .putString("open_with", s.openWith.name)
             .putString("open_command", s.openCommand.take(OPEN_COMMAND_MAX))
             .putBoolean("suggest", s.suggest)
+            .putBoolean("speak", s.speak)
+            .putString("speak_kinds", Speech.store(s.speakKinds))
+            .putBoolean("speak_loud", s.speakLoud)
             .apply()
     }
 
