@@ -283,7 +283,13 @@ flowchart LR
   the others send nothing; a header says "held" when the host did not
   keep the share the layout gave its pane. A layout whose shape is not
   the window's moves panes on the host, which renames them: the tiles
-  follow their panes by id and keep their arrangement. Tiles that are
+  follow their panes by id and keep their arrangement. On a host that
+  lists `move` a fit never moves panes unless it says so, and this fit
+  means to, so it carries `"move": true` there and no such field
+  elsewhere (an older hub refuses a body with it); a host that answers
+  `"layout_dropped": true` took the size alone, and the listing is read
+  again for the window as it is
+  ([muxway-android#132](https://github.com/notmarkopadjen/muxway-android/issues/132)). Tiles that are
   only **some** of a window's panes, or any of them read-only, share one
   fit, because two fits on one row can only undo each other: the focused
   tile's pane fits (or the first of them, when the focus is in another

@@ -1,5 +1,6 @@
 package app.muxway.android.protocol
 
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -234,6 +235,30 @@ class JsonTest {
         assertTrue(Json.talk("""{"talk":null,"next":0}""").isEmpty())
         assertEquals(true, Json.hosts("""{"hosts":[{"name":"alice-laptop","online":true,"mail":true}]}""").single().mail)
         assertEquals(false, Json.hosts("""{"hosts":[{"name":"alice-laptop","online":true}]}""").single().mail)
+    }
+
+    @Test
+    fun aSizedLayoutSaysMoveOnlyWhenAskedAndTheAnswerSaysWhenItWasDropped() {
+        val layout = "0000,60x36,0,0[60x20,0,0,0,60x15,0,21,1]"
+        // The field with the flag, none without: a hub that does not know it refuses the body.
+        val with = JSONObject(Json.size(60, 36, window = true, layout = layout, move = true))
+        assertEquals(true, with.getBoolean("move"))
+        assertEquals(layout, with.getString("layout"))
+        assertEquals("window", with.getString("scope"))
+        assertFalse(JSONObject(Json.size(60, 36, window = true, layout = layout)).has("move"))
+        // Move goes with a layout and the window scope: a size alone, a zoom and a pane fit never carry it.
+        assertFalse(JSONObject(Json.size(60, 36, window = true, move = true)).has("move"))
+        assertFalse(JSONObject(Json.size(60, 36, window = true, zoom = true, move = true)).has("move"))
+        assertFalse(JSONObject(Json.size(60, 36, layout = layout, move = true)).has("move"))
+        assertFalse(JSONObject(Json.arrange(layout)).has("move"))
+        assertThrows(IllegalArgumentException::class.java) { Api("http://127.0.0.1:1", "t", "test").resize("alice-laptop/work/0.0", 60, 36, window = true, move = true) }
+        // The host says it works this way; one that does not is read as the old rule.
+        assertTrue(Json.hosts("""{"hosts":[{"name":"alice-laptop","online":true,"move":true}]}""").single().move)
+        assertFalse(Json.hosts("""{"hosts":[{"name":"alice-laptop","online":true}]}""").single().move)
+        val pane = """{"address":"alice-laptop/work/0.0","host":"alice-laptop","session":"work","window_index":0,"pane_index":0}"""
+        assertTrue(Json.resized("""{"pane":$pane,"layout_dropped":true}""").layoutDropped)
+        assertFalse(Json.resized("""{"pane":$pane}""").layoutDropped)
+        assertFalse(Json.resized("""{"pane":$pane,"layout_dropped":"yes"}""").layoutDropped)
     }
 
     @Test
