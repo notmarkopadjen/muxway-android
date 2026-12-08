@@ -1462,7 +1462,7 @@ private fun PaneTile(
         // header under the finger; held and let go in place, it opens the pane's menu, as does a
         // drag nothing took (the view's root reads how it ended); a double tap zooms the pane.
         val held by rememberUpdatedState(onMenu)
-        val header = Modifier.fillMaxWidth()
+        val header = Modifier.fillMaxWidth().alpha(look.header)
             .then(if (several) Modifier.dragAndDropSource {
                 var moved = false
                 detectDragGesturesAfterLongPress(
@@ -1482,7 +1482,6 @@ private fun PaneTile(
                 drawRect(c, topLeft = Offset(0f, size.height - 1.dp.toPx()), size = Size(size.width, 1.dp.toPx()))
             } } ?: Modifier)
             .then(if (several && focused) Modifier.drawBehind { drawRect(p.accent, size = Size(size.width, 3.dp.toPx())) } else Modifier)
-            .alpha(look.header)
             .padding(horizontal = 4.dp, vertical = 2.dp)
             .pointerInput(address) { detectTapGestures(onDoubleTap = { onZoom() }, onTap = { onFocus() }) }
             .testTag("header")
@@ -1560,11 +1559,10 @@ private fun PaneTile(
         var screenPx by remember { mutableStateOf(Size(0f, 0f)) }
         val depth = with(LocalDensity.current) { TileLook.glowDepth(screenPx.width, screenPx.height, 6.dp.toPx()).toDp() }
         BoxWithConstraints(
-            Modifier.fillMaxWidth().weight(1f).background(p.panel)
+            Modifier.fillMaxWidth().weight(1f).alpha(look.screen).background(p.panel)
                 .onSizeChanged { screenPx = Size(it.width.toFloat(), it.height.toFloat()) }
                 .then(if (glowColour != null && !p.light) Modifier.innerGlow(glowColour, look.screenGlow, depth) else if (glowColour != null) Modifier.innerGlow(glowColour, look.screenGlow * 0.6f, depth) else Modifier)
-                .then(if (waiting && several) Modifier.border(1.dp, p.ink) else Modifier)
-                .alpha(look.screen),
+                .then(if (waiting && several) Modifier.border(1.dp, p.ink) else Modifier),
         ) {
             val base = LocalTextStyle.current
             val measurer = rememberTextMeasurer()
