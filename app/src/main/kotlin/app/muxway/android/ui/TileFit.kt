@@ -37,6 +37,28 @@ object TileFit {
         return ids.map { it.paneId }
     }
 
+    /** A window some of whose panes are open as tiles: the tiles' places in [keep], their pane ids, the window's panes not open. */
+    data class Some(val keep: List<Int>, val lead: String, val tileIds: List<String>, val hidden: List<String>)
+
+    /**
+     * The windows of [open] with two or more tiles that are not all of the window's panes, and
+     * whose every pane the listing names and the token may write: those fit as one, with the
+     * panes not open laid out of the way. A window whose layout names panes the listing does
+     * not (the token cannot see them) keeps the old rule.
+     */
+    fun someFits(open: List<String>, panes: List<Pane>, windowOf: (String) -> String): List<Some> {
+        val idOf = open.map { k -> panes.firstOrNull { it.key == k }?.paneId?.takeIf { WindowLayout.PANE_ID.matches(it) } }
+        return open.indices.groupBy { windowOf(open[it]) }.values.filter { it.size >= 2 }.mapNotNull { keep ->
+            val window = windowOf(open[keep[0]])
+            val mates = panes.filter { windowOf(it.key) == window }
+            if (mates.size <= keep.size || mates.any { !it.writable || !WindowLayout.PANE_ID.matches(it.paneId) }) return@mapNotNull null
+            if (keep.any { idOf[it] == null }) return@mapNotNull null
+            val named = mates[0].windowLayout.takeIf { it.isNotEmpty() }?.let { WindowLayout.parse(it) }?.let { WindowLayout.panes(it).size }
+            if (named != null && named != mates.size) return@mapNotNull null
+            Some(keep, open[keep[0]], idOf.map { it ?: "%0" }, mates.filter { it.key !in open }.map { it.paneId })
+        }
+    }
+
     fun movable(open: List<String>, panes: List<Pane>): Boolean = open.all { k -> panes.firstOrNull { it.key == k }?.writable == true }
 
     /**
@@ -137,15 +159,23 @@ object Refit {
 }
 
 object TileScale {
-    /** [drawSp] draws the rows; [cellSp] measures the cells the fit asks for; [paneCols] cuts the rows at the pane's columns, else the tile's. */
-    data class Drawn(val drawSp: Float, val cellSp: Float, val paneCols: Boolean)
+    /**
+     * [drawSp] draws the rows; [cellSp] measures the cells the fit asks for; [paneCols] cuts the
+     * rows at the pane's columns, else the tile's; [clipped]: the pane is wider than the tile at
+     * the floor, drawn at it and panned.
+     */
+    data class Drawn(val drawSp: Float, val cellSp: Float, val paneCols: Boolean, val clipped: Boolean = false)
+
+    /** A scaled tile is never drawn below this share of the *text* setting: past it, it is clipped. */
+    const val FLOOR = 0.5f
 
     fun of(fitting: Boolean, held: Boolean, reflow: Boolean, textSp: Float, fitSp: Float, zoom: Float): Drawn {
         val cell = (textSp * zoom).coerceAtLeast(2f)
         val own = fitting && !held
+        val floor = textSp * FLOOR
         return when {
             own || reflow -> Drawn(cell, cell, paneCols = false)
-            else -> Drawn((minOf(textSp, fitSp) * zoom).coerceAtLeast(2f), cell, paneCols = true)
+            else -> Drawn((maxOf(minOf(textSp, fitSp), floor) * zoom).coerceAtLeast(2f), cell, paneCols = true, clipped = fitSp < floor)
         }
     }
 }

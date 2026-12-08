@@ -97,6 +97,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import app.muxway.android.protocol.TileLook
 import app.muxway.android.protocol.StripOut
+import app.muxway.android.protocol.SomeOfAWindow
 import app.muxway.android.protocol.Cards
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.input.key.KeyEvent
@@ -692,7 +693,6 @@ fun ViewScreen(model: AppModel, addresses: List<String>) {
         model.shareOpen?.let { ShareSheet(model, it) { model.shareOpen = null } }
         Rule()
         Box(Modifier.weight(1f)) {
-            val held = if (ids != null) emptySet() else TileFit.held(tiles, focused, windowOf)
             // A pane alone in the view sizes its window, zoomed over its siblings when it has any:
             // listed ones, or the ones its window's layout names that the token cannot see.
             val siblings = { a: String -> TileFit.siblings(a, model.panes, windowOf) }
@@ -730,6 +730,23 @@ fun ViewScreen(model: AppModel, addresses: List<String>) {
                 model.fit(lead, exact.cols.coerceIn(20, 500), exact.rows.coerceIn(5, 300), window = true, layout = exact.layout, mates = tiles)
             }
             val sent = ids != null && model.view(lead).fitted
+            // Some of a window's panes as tiles (two or more), every pane of it writable: the
+            // window is fitted as one too, the open panes laid out as the tiles are and the rest
+            // in the other windows' places or a stack at the right, so no tile is held. Every
+            // such window of the view; where a pane of it is read-only, the old rule: one tile
+            // carries the fit and the others are held.
+            val someFits = if (ids != null || !tiles.all { it in sizes }) emptyList() else TileFit.someFits(tiles, model.panes, windowOf).mapNotNull { g ->
+                val e = runCatching { SomeOfAWindow.exact(shape, g.keep, tiles.map { sizes.getValue(it) }, g.tileIds, g.hidden) }.getOrNull() ?: return@mapNotNull null
+                g to e
+            }
+            for ((g, e) in someFits) key("some:${g.lead}") {
+                LaunchedEffect(e.layout, imeUp) {
+                    if (imeUp) return@LaunchedEffect
+                    model.fit(g.lead, e.cols.coerceIn(20, 500), e.rows.coerceIn(5, 300), window = true, layout = e.layout, mates = g.keep.map { tiles[it] })
+                }
+            }
+            val someOf = someFits.flatMap { (g, e) -> g.keep.map { i -> tiles[i] to Pair(g.lead, e.sizes[i]) } }.toMap()
+            val held = if (ids != null) emptySet() else TileFit.held(tiles.filter { it !in someOf }, focused, windowOf)
             val groups = remember(model.panes) { Groups.of(model.panes) }
             // Each tile's paint among the others: the waiting one glows, the others step back.
             val looks = TileLook.of(tiles.map { k -> (model.view(k).pane ?: model.panes.firstOrNull { it.key == k })?.let { model.status(it, now) } }, index)
@@ -737,8 +754,8 @@ fun ViewScreen(model: AppModel, addresses: List<String>) {
                 key(tiles[i]) {
                     PaneTile(
                         model, tiles[i], i == index, tiles.size > 1, tiles[i] in groups, tiles[i] in held, siblings(tiles[i]),
-                        tiles.none { it != tiles[i] && windowOf(it) == windowOf(tiles[i]) }, ids != null,
-                        exact?.sizes?.get(i)?.takeIf { sent }, now, if (i in bottom) slackPx else 0, looks[i], m,
+                        tiles.none { it != tiles[i] && windowOf(it) == windowOf(tiles[i]) }, ids != null || tiles[i] in someOf,
+                        exact?.sizes?.get(i)?.takeIf { sent } ?: someOf[tiles[i]]?.takeIf { (lead, _) -> model.view(lead).fitted }?.second, now, if (i in bottom) slackPx else 0, looks[i], m,
                         onMeasured = { sizes[tiles[i]] = it },
                         onDrop = { from, zone -> drop(from, i, zone) },
                         onZoom = ::zoom,
@@ -1478,6 +1495,8 @@ private fun PaneTile(
         val heldSize = pane?.writable == true && TileFit.heldSize(shared, state.fitHeld, windowFit, expected, pane.width, pane.height, state.fitKey)
         // Who holds it: another client's fit is named, and the client touched last wins (below).
         val holder = Held.of(heldSize && !shared, pane?.sizedBy, model.clientLabel)
+        // Drawn at the floor and clipped: the header's size says so (set by the screen below).
+        var clipped by remember(address) { mutableStateOf(false) }
         Row(header, verticalAlignment = Alignment.CenterVertically) {
             // The status first, before the mark: its place kept when there is none.
             StatusCell(status?.takeIf { it != Lens.Status.QUIET }, pane?.attention?.kind, p.ink)
@@ -1506,7 +1525,7 @@ private fun PaneTile(
             }
             if (menu) PaneMenu(model, address, onBeside = null, onClose = onMenuClose, onPartner = onPartner, onAcross = onAcross, acrossNow = acrossNow)
             if (pane?.writable == true) {
-                Text(" ${pane.width}×${pane.height}${if (heldSize) " " + Held.words(holder) else ""} ", color = if (heldSize) p.alert else ink, maxLines = 1, modifier = Modifier.testTag("size"))
+                Text(" ${pane.width}×${pane.height}${if (heldSize) " " + Held.words(holder) else ""}${if (clipped) " · wider than the tile" else ""} ", color = if (heldSize) p.alert else ink, maxLines = 1, modifier = Modifier.testTag("size"))
             }
             // The pane's live shares made by this token, counted and dim; a tap opens the share sheet.
             if (pane != null && pane.shared > 0) {
@@ -1568,6 +1587,7 @@ private fun PaneTile(
             // scaled to the host's columns never asks for them.
             val scale = TileScale.of(fitting, heldSize, reflow, maxSp, fitSp, zoom)
             val sizeSp = scale.drawSp
+            LaunchedEffect(scale.clipped) { clipped = scale.clipped }
             val lineSp = sizeSp * 1.2f
             val colPx = advance100 * sizeSp / 100f
             val rowPx = with(density) { lineSp.sp.toPx() }
