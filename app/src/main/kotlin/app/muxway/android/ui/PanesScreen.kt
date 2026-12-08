@@ -298,10 +298,10 @@ private fun ColourPick(dir: String, pinned: String?, onPick: (String?) -> Unit, 
             LazyColumn(Modifier.heightIn(max = 420.dp)) {
                 item {
                     val own = Colours.ofPath(dir)
-                    PickRow("▌ as the path says · $own", p.dir(own) ?: p.ink, pinned == null) { onPick(null) }
+                    PickRow("▌ as the path says · $own", "path", p.dir(own) ?: p.ink, pinned == null) { onPick(null) }
                 }
-                items(Colours.NAMES) { name -> PickRow("▌ $name", p.dir(name) ?: p.ink, pinned == name) { onPick(name) } }
-                item { PickRow("  no colour", p.ink, pinned == Colours.NONE) { onPick(Colours.NONE) } }
+                items(Colours.NAMES) { name -> PickRow("▌ $name", name, p.dir(name) ?: p.ink, pinned == name) { onPick(name) } }
+                item { PickRow("  no colour", Colours.NONE, p.ink, pinned == Colours.NONE) { onPick(Colours.NONE) } }
             }
             Btn("cancel", onClose)
         }
@@ -309,9 +309,9 @@ private fun ColourPick(dir: String, pinned: String?, onPick: (String?) -> Unit, 
 }
 
 @Composable
-private fun PickRow(label: String, colour: androidx.compose.ui.graphics.Color, chosen: Boolean, onTap: () -> Unit) {
+private fun PickRow(label: String, tag: String, colour: androidx.compose.ui.graphics.Color, chosen: Boolean, onTap: () -> Unit) {
     val p = LocalPalette.current
-    Row(Modifier.fillMaxWidth().clickable(onClick = onTap).padding(horizontal = 4.dp, vertical = 6.dp).testTag("pick:${label.trim()}"), verticalAlignment = Alignment.CenterVertically) {
+    Row(Modifier.fillMaxWidth().clickable(onClick = onTap).padding(horizontal = 4.dp, vertical = 6.dp).testTag("pick:$tag"), verticalAlignment = Alignment.CenterVertically) {
         Text(if (chosen) "● " else "  ", color = p.ink, maxLines = 1)
         Text(label, color = colour, maxLines = 1)
     }

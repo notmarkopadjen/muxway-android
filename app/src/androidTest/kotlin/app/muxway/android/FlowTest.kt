@@ -681,6 +681,36 @@ class FlowTest {
     }
 
     @Test
+    fun aProjectsColourIsPickedAndANewPaneAsksWhereItStartsAndTheStripLaysOut() {
+        scenario = ActivityScenario.launch(MainActivity::class.java)
+        await("work/0.0")
+        // A project of one pane is its row, the heading inline; a hold on the heading opens the
+        // pick of its colour, and a pick moves the mark.
+        rule.waitUntil(15_000) { rule.onAllNodesWithTag("heading-inline").fetchSemanticsNodes().isNotEmpty() }
+        rule.onAllNodesWithTag("heading-inline").onFirst().performTouchInput { longClick() }
+        rule.onNodeWithTag("pick:mint").performClick()
+        rule.waitUntil(15_000) { rule.onAllNodesWithTag("dir:mint").fetchSemanticsNodes().isNotEmpty() }
+        shot("project-pinned")
+        // `+ pane` opens the empty tile alone: here first, home last; a pick makes the pane there.
+        rule.onNodeWithText("│  + pane").performClick()
+        rule.onNodeWithTag("empty-tile").assertExists()
+        rule.onNodeWithTag("where:0").assert(hasText("here", substring = true))
+        shot("empty-tile")
+        rule.onNodeWithTag("where:0").performClick()
+        await("$ ")
+        // With one tile, ▦ lays out the strip: both panes as tiles.
+        rule.onNodeWithTag("lay-out").performClick()
+        rule.waitUntil(15_000) { rule.onAllNodesWithTag("header").fetchSemanticsNodes().size == 2 }
+        shot("strip-laid-out")
+        // The colour goes back to what the path says.
+        Espresso.pressBack()
+        await("work/0.0")
+        rule.onAllNodesWithTag("heading-inline").onFirst().performTouchInput { longClick() }
+        rule.onNodeWithTag("pick:path").performClick()
+        rule.waitUntil(15_000) { rule.onAllNodesWithTag("dir:mint").fetchSemanticsNodes().isEmpty() }
+    }
+
+    @Test
     fun aPrintedPathOnlyAWorktreeHoldsOpensAndTheSheetSaysWhereItWasFound() {
         scenario = ActivityScenario.launch(MainActivity::class.java)
         await("work/0.0").performClick()
