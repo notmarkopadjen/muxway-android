@@ -337,19 +337,34 @@ fun ViewScreen(model: AppModel, addresses: List<String>) {
         touch()
         model.addPane(addresses, index, from, full = false)
     }
+    // A pane not open dropped on tile [to]: from the middle it takes the tile's place, from an
+    // edge it comes in beside while there is room for one more.
+    fun placeNew(from: String, to: Int, zone: Tiles.Zone) {
+        run {
+            if (zone == Tiles.Zone.SWAP || addresses.size >= AddMenu.MAX_TILES) {
+                touch()
+                focusedIndex = to
+                model.swap(addresses, addresses.indexOf(tiles[to]), from)
+            } else bring(from) { leaf -> Tiles.dropOn(shape, leaf, to, zone) }
+        }
+    }
     // A header or a tab dropped on a tile: its middle swaps the two, an edge splits that tile's
     // place. A pane not open takes the tile's place from the middle, as a tap on its tab would
     // take the focused tile's, or comes in beside from an edge while there is room for one more.
     fun drop(from: String, to: Int, zone: Tiles.Zone) {
         val at = tiles.indexOf(from)
         if (at == to) return
+        // A chip of the minimised row: the drop wakes the pane and places it, in one action; a
+        // wake the hub refuses leaves it parked, said on the status line.
+        if (at < 0 && from in minimised) {
+            if (!canPark(from)) return
+            waking = waking + from
+            model.later(from, false) { ok -> if (ok) placeNew(from, to, zone) else waking = waking - from }
+            return
+        }
         if (at < 0) {
             if (!listed(from)) return
-            if (zone == Tiles.Zone.SWAP || addresses.size >= AddMenu.MAX_TILES) {
-                touch()
-                focusedIndex = to
-                model.swap(addresses, addresses.indexOf(tiles[to]), from)
-            } else bring(from) { leaf -> Tiles.dropOn(shape, leaf, to, zone) }
+            placeNew(from, to, zone)
             return
         }
         if (!rearrangeable) { refusedMove(); return }
@@ -362,6 +377,14 @@ fun ViewScreen(model: AppModel, addresses: List<String>) {
     // A header or a tab dropped on a divider: the pane across that split, first or last.
     fun lay(from: String, key: String, horizontal: Boolean, first: Boolean) {
         val at = tiles.indexOf(from)
+        // A chip of the minimised row on a divider: woken, then laid across; none at the cap.
+        if (at < 0 && from in minimised) {
+            if (!canPark(from)) return
+            if (addresses.size >= AddMenu.MAX_TILES) { model.told = "up to ${AddMenu.MAX_TILES} panes side by side"; return }
+            waking = waking + from
+            model.later(from, false) { ok -> if (ok) bring(from) { leaf -> Tiles.across(shape, leaf, key, horizontal, first) } else waking = waking - from }
+            return
+        }
         if (at < 0) {
             if (!listed(from)) return
             if (addresses.size >= AddMenu.MAX_TILES) model.told = "up to ${AddMenu.MAX_TILES} panes side by side"
@@ -392,6 +415,7 @@ fun ViewScreen(model: AppModel, addresses: List<String>) {
     var adding by remember { mutableStateOf(false) }
     var tabMenu by remember { mutableStateOf<String?>(null) }
     var headerMenu by remember { mutableStateOf<String?>(null) }
+    var chipMenu by remember { mutableStateOf<String?>(null) }
     // A header or a tab dragged and let go where nothing takes it (its own tile, the strip, the
     // keys) changed nothing: the drag ends as the hold does, with the pane's menu where it
     // started. The root takes every pane drag but no drop, and reads the session's end.
@@ -402,7 +426,7 @@ fun ViewScreen(model: AppModel, addresses: List<String>) {
                 val e = event.toAndroidDragEvent()
                 if (e.result) return
                 val d = e.localState as? Dragged ?: return
-                if (d.tab) tabMenu = d.address else headerMenu = d.address
+                if (d.chip) chipMenu = d.address else if (d.tab) tabMenu = d.address else headerMenu = d.address
             }
         }
     }
@@ -753,7 +777,7 @@ fun ViewScreen(model: AppModel, addresses: List<String>) {
             Tree(drawn, weights, Modifier.fillMaxSize(), dropping = tiles.size > 1, onAcross = ::lay, groupOf = { groups[tiles.getOrNull(it) ?: ""] }, withEmpty)
         }
         Rule()
-        if (minimised.isNotEmpty()) MinimisedRow(model, minimised) { show(it) }
+        if (minimised.isNotEmpty()) MinimisedRow(model, minimised, ::canPark, menu = chipMenu, onMenuClose = { chipMenu = null }, onHold = { chipMenu = it }) { show(it) }
         // Refusals and notices pass, as the browser's toasts do.
         model.sendError?.let { Text(" ! $it", color = p.alert, modifier = Modifier.padding(horizontal = 4.dp)) }
         model.told?.let { Text(" $it", color = p.dim, modifier = Modifier.padding(horizontal = 4.dp)) }
@@ -1001,16 +1025,28 @@ private fun Tabs(
  * each with the moon, the glyph of what waits underneath dimmed and its name, painted from the
  * listing (nothing of its own is read); a tap wakes the pane and brings it back as a tile.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun MinimisedRow(model: AppModel, keys: List<String>, onTap: (String) -> Unit) {
+private fun MinimisedRow(model: AppModel, keys: List<String>, canWake: (String) -> Boolean, menu: String?, onMenuClose: () -> Unit, onHold: (String) -> Unit, onTap: (String) -> Unit) {
     val p = LocalPalette.current
     Row(Modifier.fillMaxWidth().background(p.bg).horizontalScroll(rememberScrollState()).testTag("minimised"), verticalAlignment = Alignment.CenterVertically) {
         Text(" _ ", color = p.faint, maxLines = 1)
         for (k in keys) key(k) {
             val pane = model.panes.firstOrNull { it.key == k }
             val kind = pane?.attention?.kind
+            // A chip the token can wake lifts on a long press and drags into the view as a tab
+            // does: the drop wakes it and places it. Let go in place, its menu opens, *wake* first.
+            val hold by rememberUpdatedState(onHold)
             Row(
-                Modifier.padding(2.dp).border(1.dp, p.ink).background(p.panel).clickable { onTap(k) }.padding(horizontal = 8.dp, vertical = 4.dp).testTag("minimised:${Keys.address(k)}"),
+                Modifier.padding(2.dp).clickable { onTap(k) }
+                    .then(if (canWake(k)) Modifier.dragAndDropSource {
+                        var moved = false
+                        detectDragGesturesAfterLongPress(
+                            onDragStart = { moved = false },
+                            onDragEnd = { if (!moved) hold(k) },
+                        ) { _, _ -> if (!moved) { moved = true; startTransfer(DragAndDropTransferData(paneClip(k), localState = Dragged(k, tab = true, chip = true))) } }
+                    } else Modifier)
+                    .border(1.dp, p.ink).background(p.panel).padding(horizontal = 8.dp, vertical = 4.dp).testTag("minimised:${Keys.address(k)}"),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Mark(Lens.Status.LATER, kind, p.ink)
@@ -1019,6 +1055,7 @@ private fun MinimisedRow(model: AppModel, keys: List<String>, onTap: (String) ->
                 DirMark(model.colourOf(pane))
                 if (pane != null) PaneName(pane, p.ink, p.dim, tab = true, mail = p.talk, onMail = { model.mailOpen = MailTarget(k) })
                 else Text(Keys.address(k).substringAfter('/'), color = p.ink, maxLines = 1, style = LocalTextStyle.current.copy(shadow = null))
+                if (menu == k) PaneMenu(model, k, onBeside = null, onClose = onMenuClose, onWake = { onTap(k) })
             }
         }
     }
@@ -1752,7 +1789,7 @@ private const val MIME = "application/x-muxway-pane"
 private fun paneClip(address: String) = ClipData("pane", arrayOf(MIME), ClipData.Item(address))
 
 /** What a drag carries inside the app: the pane's key and whether a tab or a tile's header started it. */
-private class Dragged(val address: String, val tab: Boolean)
+private class Dragged(val address: String, val tab: Boolean, val chip: Boolean = false)
 
 private fun dragged(e: DragEvent): String? =
     e.clipData?.takeIf { it.description.hasMimeType(MIME) && it.itemCount > 0 }?.getItemAt(0)?.text?.toString()

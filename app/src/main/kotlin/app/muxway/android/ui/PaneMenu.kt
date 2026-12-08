@@ -34,7 +34,7 @@ import app.muxway.android.protocol.Keys
 @Composable
 fun PaneMenu(
     model: AppModel, key: String, onBeside: (() -> Unit)?, onClose: () -> Unit, onPartner: (String) -> Unit = {},
-    onAcross: ((horizontal: Boolean) -> Unit)? = null, acrossNow: (Boolean) -> Boolean = { false },
+    onAcross: ((horizontal: Boolean) -> Unit)? = null, acrossNow: (Boolean) -> Boolean = { false }, onWake: (() -> Unit)? = null,
 ) {
     val p = LocalPalette.current
     val pane = model.panes.firstOrNull { it.key == key } ?: model.view(key).pane
@@ -50,6 +50,8 @@ fun PaneMenu(
                     reason?.let { Text("  $it", color = p.dim, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false)) }
                 }
             }
+            // A chip of the minimised row held still: waking it comes first.
+            if (onWake != null) item("☾ wake", null, "menu-wake") { onClose(); onWake() }
             if (onBeside != null) item("open beside", null, "menu-beside") { onClose(); onBeside() }
             // The panes this one talked with lately, each laid beside it; four at most.
             if (pane != null) for (partner in Beside.partners(pane, model.panes).take(Beside.MAX_TILES)) {

@@ -1656,7 +1656,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
      * Parks the pane for later, or wakes it: a write the hub and the host check. The listing
      * held here is marked at once, so the strip moves the tab, and the hub's is asked again.
      */
-    fun later(key: String, on: Boolean) {
+    fun later(key: String, on: Boolean, done: (Boolean) -> Unit = {}) {
         val c = conn(key)
         viewModelScope.launch {
             try {
@@ -1664,9 +1664,11 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                 c.panes = c.panes.map { if (it.key == key) it.copy(later = on) else it }
                 views[key]?.let { v -> v.pane = v.pane?.copy(later = on) }
                 refreshList(c)
+                done(true)
             } catch (e: ApiException) {
                 sendError = e.message
                 if (e.code == "unauthorized") tokenRefused(c)
+                done(false)
             }
         }
     }
