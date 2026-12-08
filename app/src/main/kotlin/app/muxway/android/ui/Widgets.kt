@@ -57,6 +57,8 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.graphics.Brush
 import kotlin.math.abs
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.draw.alpha
@@ -530,6 +532,46 @@ fun Chain(color: Color, vertical: Boolean, modifier: Modifier = Modifier) {
         val c = Offset(size.width / 2f, size.height / 2f)
         if (vertical) { link(c.x, c.y - 2.5f * u); link(c.x, c.y + 2.5f * u) } else { link(c.x - 2.5f * u, c.y); link(c.x + 2.5f * u, c.y) }
     }
+}
+
+/**
+ * The status cell a tile's header begins with (the core's `docs/ui-guideline.md` §1.2): the
+ * filled chip of a waiting pane (ink ground, background letter), the ring of a working one, the
+ * check of a turn that ended in its outlined chip, else the cell's place kept empty so names line
+ * up. A parked pane's moon. Always the same width.
+ */
+@Composable
+fun StatusCell(status: Lens.Status?, kind: String?, ink: Color, modifier: Modifier = Modifier) {
+    val p = LocalPalette.current
+    val style = LocalTextStyle.current.copy(shadow = null)
+    Box(modifier.padding(end = 4.dp).testTag("status-cell"), contentAlignment = Alignment.Center) {
+        // The widest of them holds the place.
+        Text("✓", color = Color.Transparent, maxLines = 1, style = style, modifier = Modifier.padding(horizontal = 2.dp))
+        when (status) {
+            Lens.Status.WAITING -> Text(Lens.glyph(status, kind) ?: "!", color = p.bg, maxLines = 1, style = style, modifier = Modifier.background(ink).padding(horizontal = 2.dp).testTag("chip"))
+            Lens.Status.WORKING -> WorkingRing(ink)
+            Lens.Status.DONE -> Text("✓", color = ink, maxLines = 1, style = style, modifier = Modifier.border(1.dp, ink).padding(horizontal = 2.dp).testTag("done"))
+            Lens.Status.LATER -> Text("☾", color = ink, maxLines = 1, style = style)
+            else -> {}
+        }
+    }
+}
+
+/**
+ * The glow of a colour inside a box's edges, drawn over what is in it: [strength] at the edge,
+ * fading to nothing [depth] in, so the middle stays the theme's ground and a program's own
+ * colours are as they are.
+ */
+fun Modifier.innerGlow(color: Color, strength: Float, depth: Dp): Modifier = drawWithContent {
+    drawContent()
+    val d = depth.toPx().coerceAtMost(minOf(size.width, size.height) / 2f)
+    if (d <= 0f || strength <= 0f) return@drawWithContent
+    val edge = color.copy(alpha = strength)
+    val none = color.copy(alpha = 0f)
+    drawRect(Brush.verticalGradient(listOf(edge, none), 0f, d), size = Size(size.width, d))
+    drawRect(Brush.verticalGradient(listOf(none, edge), size.height - d, size.height), topLeft = Offset(0f, size.height - d), size = Size(size.width, d))
+    drawRect(Brush.horizontalGradient(listOf(edge, none), 0f, d), size = Size(d, size.height))
+    drawRect(Brush.horizontalGradient(listOf(none, edge), size.width - d, size.width), topLeft = Offset(size.width - d, 0f), size = Size(d, size.height))
 }
 
 /** A shadow in [color] around the box, outside it, so no neighbour moves; [strength] fades it. */

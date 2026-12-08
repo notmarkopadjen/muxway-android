@@ -94,6 +94,8 @@ import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import app.muxway.android.protocol.TileLook
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
@@ -681,12 +683,14 @@ fun ViewScreen(model: AppModel, addresses: List<String>) {
             }
             val sent = ids != null && model.view(lead).fitted
             val groups = remember(model.panes) { Groups.of(model.panes) }
+            // Each tile's paint among the others: the waiting one glows, the others step back.
+            val looks = TileLook.of(tiles.map { k -> (model.view(k).pane ?: model.panes.firstOrNull { it.key == k })?.let { model.status(it, now) } }, index)
             val tile: @Composable (Int, Modifier) -> Unit = { i, m ->
                 key(tiles[i]) {
                     PaneTile(
                         model, tiles[i], i == index, tiles.size > 1, tiles[i] in groups, tiles[i] in held, siblings(tiles[i]),
                         tiles.none { it != tiles[i] && windowOf(it) == windowOf(tiles[i]) }, ids != null,
-                        exact?.sizes?.get(i)?.takeIf { sent }, now, if (i in bottom) slackPx else 0, m,
+                        exact?.sizes?.get(i)?.takeIf { sent }, now, if (i in bottom) slackPx else 0, looks[i], m,
                         onMeasured = { sizes[tiles[i]] = it },
                         onDrop = { from, zone -> drop(from, i, zone) },
                         onZoom = ::zoom,
@@ -858,22 +862,25 @@ private fun Tree(
 }
 
 /**
- * The colours a pane's state paints a tab or header with: background, then ink. Only waiting
- * paints; a working pane is plain, its ring and word say it.
+ * The ink a pane's state writes a tab's or a header's name in: a waiting pane's in the theme's
+ * brightest ink, every other in the ink. Waiting is a glow, never a filled ground.
  */
 @Composable
-private fun stateColours(status: Lens.Status?): Pair<Color, Color> {
+private fun inkOf(status: Lens.Status?): Color {
     val p = LocalPalette.current
-    return if (status == Lens.Status.WAITING) p.attention to p.bg else p.panel to p.ink
+    return if (status == Lens.Status.WAITING) p.bright else p.ink
 }
 
-/** The dimmer ink for a status next to [ink]: the theme's dim on plain ground, a fainter ink on painted. */
+/** The dimmer ink for a status and the folder. */
 @Composable
-private fun dimOf(status: Lens.Status?, ink: Color): Color = if (status == Lens.Status.WAITING) ink.copy(alpha = 0.7f) else LocalPalette.current.dim
+private fun dimOf(status: Lens.Status?, ink: Color): Color = LocalPalette.current.dim
 
-/** The mail count's colour: the talk hue on plain ground, the state's paint wins on a painted tab or header. */
+/** The mail count's colour: the talk hue, on a waiting header too. */
 @Composable
-private fun mailOf(status: Lens.Status?, ink: Color): Color = if (status == Lens.Status.WAITING) ink else LocalPalette.current.talk
+private fun mailOf(status: Lens.Status?, ink: Color): Color = LocalPalette.current.talk
+
+/** A colour laid over the ground at [alpha], as one opaque colour. */
+private fun tinted(c: Color, alpha: Float, ground: Color): Color = c.copy(alpha = alpha).compositeOver(ground)
 
 /**
  * Every pane the token may read, each painted with its state: attention colour when it waits for
@@ -909,12 +916,20 @@ private fun Tabs(
                     val isOpen = address in open
                     val isFocused = address == focused
                     val status = pane?.let { model.status(it, now) }
-                    val (back, ink) = stateColours(status)
-                    val border: Dp = if (isFocused) 3.dp else if (isOpen) 2.dp else 1.dp
+                    val ink = inkOf(status)
+                    val waiting = status == Lens.Status.WAITING
+                    // In the view: a box, its border and its ground (34 %) in the directory's
+                    // colour, the ink where there is none. Not in the view: no box, stepped back to
+                    // six tenths. Waiting, in the view or not: the ink's glow, never dimmed. No tab is
+                    // bold; the focused one has the accent's bar under it.
+                    val dir = p.dir(model.colourOf(pane)) ?: p.ink
+                    val box = if (isOpen) Modifier.border(1.dp, dir).background(tinted(dir, TileLook.HEADER_TINT, p.bg)) else Modifier
+                    val bar = if (isFocused) Modifier.drawBehind { drawRect(p.accent, topLeft = Offset(0f, size.height - 3.dp.toPx()), size = Size(size.width, 3.dp.toPx())) } else Modifier
                     // The drag source comes before the border and the ground, so the whole painted
                     // tab is what travels under the finger.
                     Row(
-                        Modifier.padding(2.dp)
+                        Modifier.padding(4.dp)
+                            .then(if (waiting) Modifier.glow(p.ink, pulse()) else Modifier)
                             .clickable { onTap(address) }
                             .dragAndDropSource {
                                 // The drag starts with the first movement after the long press; let
@@ -926,16 +941,17 @@ private fun Tabs(
                                     onDragEnd = { if (!moved) hold(address) },
                                 ) { _, _ -> if (!moved) { moved = true; startTransfer(DragAndDropTransferData(paneClip(address), localState = Dragged(address, tab = true))) } }
                             }
-                            .border(border, if (isOpen) p.ink else p.faint).background(back)
+                            .then(box).then(if (waiting) Modifier.border(1.dp, p.ink) else Modifier).then(bar)
+                            .alpha(if (isOpen || waiting) 1f else 0.6f)
                             .padding(horizontal = 8.dp, vertical = 5.dp)
                             .testTag("tab:${Keys.address(address)}"),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         // The directory's mark ties a tab back to its project: the strip is never grouped.
                         DirMark(model.colourOf(pane))
-                        if (status != null && status != Lens.Status.QUIET) { Mark(status, pane?.attention?.kind, ink); Text(" ", maxLines = 1) }
-                        if (pane != null) PaneName(pane, ink, dimOf(status, ink), bold = isFocused, tab = true, mail = mailOf(status, ink), onMail = { model.mailOpen = MailTarget(address) })
-                        else Text(Keys.address(address).substringAfter('/'), color = ink, maxLines = 1, style = LocalTextStyle.current.copy(fontWeight = if (isFocused) FontWeight.Bold else FontWeight.Normal, shadow = null))
+                        if (status != null && status != Lens.Status.QUIET) { StatusCell(status, pane?.attention?.kind, p.ink) }
+                        if (pane != null) PaneName(pane, ink, dimOf(status, ink), tab = true, mail = mailOf(status, ink), onMail = { model.mailOpen = MailTarget(address) })
+                        else Text(Keys.address(address).substringAfter('/'), color = ink, maxLines = 1, style = LocalTextStyle.current.copy(shadow = null))
                         if (menu == address) PaneMenu(model, address, onBeside = { onBeside(address) }, onClose = onMenuClose, onPartner = { onPartner(address, it) })
                     }
                 }
@@ -1265,7 +1281,7 @@ private fun InputBar(model: AppModel, state: PaneState, fieldFocus: FieldFocus, 
 @Composable
 private fun PaneTile(
     model: AppModel, address: String, focused: Boolean, several: Boolean, grouped: Boolean, shared: Boolean, siblings: Boolean,
-    sole: Boolean, windowFit: Boolean, expected: WindowLayout.Size?, now: Long, slackPx: Int, modifier: Modifier,
+    sole: Boolean, windowFit: Boolean, expected: WindowLayout.Size?, now: Long, slackPx: Int, look: TileLook.Look, modifier: Modifier,
     onMeasured: (WindowLayout.Size) -> Unit, onDrop: (String, Tiles.Zone) -> Unit, onZoom: () -> Unit, onClose: () -> Unit, onCloseTile: () -> Unit,
     onMinimise: (() -> Unit)?, onFile: (Shown) -> Unit, onChanges: () -> Unit, onName: () -> Unit, onShare: () -> Unit, onPrompt: () -> Unit, ghost: String? = null,
     menu: Boolean = false, onMenu: () -> Unit = {}, onMenuClose: () -> Unit = {}, onPartner: (String) -> Unit = {},
@@ -1291,8 +1307,7 @@ private fun PaneTile(
 
     val pane = state.pane
     val status = pane?.let { model.status(it, now) }
-    val (back, ink) = stateColours(status)
-    val edge: Dp = if (several && focused) 3.dp else 1.dp
+    val ink = inkOf(status)
     // A writable pane on a host with preview roots is asked for its repository's changes every
     // ten seconds, for the count in the header.
     val tracks = pane?.writable == true && model.hostPreviews(address)
@@ -1339,10 +1354,14 @@ private fun PaneTile(
     }
     val waiting = status == Lens.Status.WAITING
     val dirColour = p.dir(model.colourOf(model.panes.firstOrNull { it.key == address } ?: state.pane))
-    // A waiting pane's cell glows in the ink, outside its box: nothing around it moves.
-    val glow = if (waiting) Modifier.glow(p.ink, pulse()) else Modifier
-    // A tile of a group wears one thin dimmed edge in the talk hue; the focused one keeps the ink.
-    val edgeColour = if (several && focused) p.ink else if (grouped) p.talk.copy(alpha = 0.4f) else p.faint
+    // Among several tiles the waiting tile's is the only frame that glows: its shadow in the ink,
+    // outside its box so nothing around it moves, and its border in the ink (on paper, which has
+    // no glow, a line of the ink twice as thick). The focused tile has the accent's bar and the
+    // bold name, and a border in the dim ink like the rest; one tile is never framed.
+    val glow = if (waiting && several && !p.light) Modifier.glow(p.ink, pulse()) else Modifier
+    // A tile of a group wears one thin dimmed edge in the talk hue.
+    val edgeColour = if (waiting && several) p.ink else if (grouped) p.talk.copy(alpha = 0.4f) else p.faint
+    val edge: Dp = if (waiting && several && p.light) 2.dp else 1.dp
     Column(
         modifier.padding(2.dp).then(glow).border(edge, edgeColour).clickable(onClick = onFocus)
             .onGloballyPositioned { bounds = it.boundsInRoot() }
@@ -1364,9 +1383,16 @@ private fun PaneTile(
                 // Alone, the header has nowhere to go: the hold opens the menu when let go, moved or not.
                 detectDragGesturesAfterLongPress(onDragEnd = { held() }) { _, _ -> }
             })
-            .background(back)
-            // The directory's colour, a rule two pixels wide at the header's left edge.
-            .then(dirColour?.let { c -> Modifier.drawBehind { drawRect(c, size = Size(2.dp.toPx(), size.height)) } } ?: Modifier)
+            // The header's ground tinted with the directory's colour, a line of it under the
+            // header, and a rule two pixels wide at its left edge; the focused tile's accent bar
+            // along its top. A waiting header keeps its tint: the state is the glow and the chip.
+            .background(dirColour?.let { tinted(it, look.headerTint, p.panel) } ?: p.panel)
+            .then(dirColour?.let { c -> Modifier.drawBehind {
+                drawRect(c, size = Size(2.dp.toPx(), size.height))
+                drawRect(c, topLeft = Offset(0f, size.height - 1.dp.toPx()), size = Size(size.width, 1.dp.toPx()))
+            } } ?: Modifier)
+            .then(if (several && focused) Modifier.drawBehind { drawRect(p.accent, size = Size(size.width, 3.dp.toPx())) } else Modifier)
+            .alpha(look.header)
             .padding(horizontal = 4.dp, vertical = 2.dp)
             .pointerInput(address) { detectTapGestures(onDoubleTap = { onZoom() }, onTap = { onFocus() }) }
             .testTag("header")
@@ -1380,7 +1406,10 @@ private fun PaneTile(
         // Who holds it: another client's fit is named, and the client touched last wins (below).
         val holder = Held.of(heldSize && !shared, pane?.sizedBy, model.clientLabel)
         Row(header, verticalAlignment = Alignment.CenterVertically) {
+            // The status first, before the mark: its place kept when there is none.
+            StatusCell(status?.takeIf { it != Lens.Status.QUIET }, pane?.attention?.kind, p.ink)
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                DirMark(model.colourOf(pane))
                 if (pane != null) {
                     // The name, tapped on the focused tile, opens the name sheet; it keeps the header's double tap.
                     val name = Modifier.weight(1f, fill = false).pointerInput(address, focused) {
@@ -1392,9 +1421,8 @@ private fun PaneTile(
             }
             if (status != null && status != Lens.Status.QUIET) {
                 val kind = pane?.attention?.kind
-                Text(" ", maxLines = 1)
-                Mark(status, kind, ink)
-                Text(" ${Lens.word(status, kind)} ", color = ink, maxLines = 1, modifier = if (waiting) Modifier.alpha(pulse()) else Modifier)
+                // The word at the header's end, without a second glyph: the status cell has it.
+                Text(" ${Lens.word(status, kind)} ", color = ink, maxLines = 1)
                 // What waits under a parked pane's mark, dimmed, so it is not lost.
                 if (status == Lens.Status.LATER && kind != null) Text("· ${Lens.glyph(Lens.Status.WAITING, kind)} $kind ", color = dimOf(status, ink), maxLines = 1)
                 // A question's or a permission's own words, in the room the name leaves.
@@ -1433,7 +1461,19 @@ private fun PaneTile(
                 Text(" × ", color = ink, maxLines = 1, modifier = Modifier.clickable(onClick = onCloseTile).testTag("close"))
             }
         }
-        BoxWithConstraints(Modifier.fillMaxWidth().weight(1f).background(p.panel)) {
+        // The screen: the directory's glow inside its edges (the ink's, stronger, while the pane
+        // waits), about a twentieth of the tile's shorter side deep, the middle the theme's own
+        // ground; stepped back by opacity while another tile waits.
+        val glowColour = if (waiting) p.ink else dirColour
+        var screenPx by remember { mutableStateOf(Size(0f, 0f)) }
+        val depth = with(LocalDensity.current) { TileLook.glowDepth(screenPx.width, screenPx.height, 6.dp.toPx()).toDp() }
+        BoxWithConstraints(
+            Modifier.fillMaxWidth().weight(1f).background(p.panel)
+                .onSizeChanged { screenPx = Size(it.width.toFloat(), it.height.toFloat()) }
+                .then(if (glowColour != null && !p.light) Modifier.innerGlow(glowColour, look.screenGlow, depth) else if (glowColour != null) Modifier.innerGlow(glowColour, look.screenGlow * 0.6f, depth) else Modifier)
+                .then(if (waiting && several) Modifier.border(1.dp, p.ink) else Modifier)
+                .alpha(look.screen),
+        ) {
             val base = LocalTextStyle.current
             val measurer = rememberTextMeasurer()
             val density = LocalDensity.current

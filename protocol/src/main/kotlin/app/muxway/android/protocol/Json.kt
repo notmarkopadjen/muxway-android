@@ -7,7 +7,7 @@ import org.json.JSONObject
 /** The hub's JSON, read defensively: a missing field is a default, a wrong type is an error. */
 object Json {
     fun hosts(body: String): List<Host> = parse(body) { o ->
-        list(o.optJSONArray("hosts")) { Host(it.optString("name"), it.optBoolean("online"), it.optBoolean("sessions"), it.optBoolean("close"), it.optInt("keys"), it.optBoolean("preview"), ask = it.optBoolean("ask"), dir = it.optBoolean("dir"), rename = it.optBoolean("rename"), later = it.optBoolean("later"), mail = it.optBoolean("mail"), move = it.optBoolean("move"), brief = it.optBoolean("brief")) }
+        list(o.optJSONArray("hosts")) { Host(it.optString("name"), it.optBoolean("online"), it.optBoolean("sessions"), it.optBoolean("close"), it.optInt("keys"), it.optBoolean("preview"), ask = it.optBoolean("ask"), dir = it.optBoolean("dir"), rename = it.optBoolean("rename"), later = it.optBoolean("later"), mail = it.optBoolean("mail"), move = it.optBoolean("move"), brief = it.optBoolean("brief"), cwd = it.optBoolean("cwd"), home = it.optBoolean("home"), start = it.optBoolean("start"), starters = starters(it)) }
     }
 
     fun panes(body: String): List<Pane> = parse(body) { o -> list(o.optJSONArray("panes")) { pane(it) } }
@@ -27,6 +27,14 @@ object Json {
 
     /** The inbox: the panes that wait, as the hub orders them, oldest first, the parked ones after; a parked entry may carry no attention. */
     fun inbox(body: String): List<Pane> = parse(body) { o -> list(o.optJSONArray("inbox")) { pane(it) } }
+
+    /** The AI CLIs a host found installed, only the words of the fixed list, each once. */
+    private fun starters(o: JSONObject): List<String> {
+        val arr = o.optJSONArray("starters") ?: return emptyList()
+        val out = ArrayList<String>()
+        for (i in 0 until minOf(arr.length(), 16)) arr.optString(i).takeIf { it in Starters.WORDS && it !in out }?.let { out.add(it) }
+        return out
+    }
 
     /** A question's choices, only when they fit what the hub itself allows. */
     private fun choices(o: JSONObject): List<String> {
@@ -307,6 +315,22 @@ object Json {
     fun arrange(layout: String): String = JSONObject().put("scope", "window").put("layout", layout).toString()
 
     fun direction(d: String): String = JSONObject().put("direction", d).toString()
+
+    /** A split's body: the direction, then where the pane starts (a directory or home, never both) and what it begins with. */
+    fun split(d: String, dir: String? = null, home: Boolean = false, start: String? = null): String {
+        val o = JSONObject().put("direction", d)
+        if (dir != null) o.put("dir", dir)
+        if (home) o.put("home", true)
+        if (start != null) o.put("start", start)
+        return o.toString()
+    }
+
+    /** The colour map to write, at the revision it was read at. */
+    fun coloursBody(m: ColourMap): String {
+        val c = JSONObject()
+        for ((k, v) in m.colours) c.put(k, v)
+        return JSONObject().put("colours", c).put("rev", m.rev).toString()
+    }
 
     fun name(n: String): String = JSONObject().put("name", n).toString()
 

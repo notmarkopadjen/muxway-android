@@ -160,9 +160,12 @@ class Api(private val baseUrl: String, private val token: String, private val us
     }
 
     /** One more pane in a window, beside ("h") or below ("v") a pane there you may type into; the new pane. */
-    fun split(host: String, session: String, window: Int, direction: String): Pane {
+    fun split(host: String, session: String, window: Int, direction: String, dir: String? = null, home: Boolean = false, start: String? = null): Pane {
         require(direction == "h" || direction == "v") { "direction" }
-        return Json.resized(post("windows/${encode("$host/$session")}/$window/panes", Json.direction(direction)).body).pane
+        require(dir == null || Where.validDir(dir)) { "dir" }
+        require(!(home && dir != null)) { "dir and home" }
+        require(start == null || start in Starters.WORDS) { "start" }
+        return Json.resized(post("windows/${encode("$host/$session")}/$window/panes", Json.split(direction, dir, home, start)).body).pane
     }
 
     /** A session on a host whose agent allows it, named [name]; its first pane. */
@@ -322,6 +325,18 @@ class Api(private val baseUrl: String, private val token: String, private val us
         val r = get("colours", etag)
         if (r.status == 304) return null
         return Json.colours(r.body) to r.etag
+    }
+
+    /**
+     * Replaces the colour map with [m], read at its `rev`; the map as the hub stored it. `409
+     * stale` says the map moved since: read it again and write once more.
+     */
+    fun putColours(m: ColourMap): ColourMap {
+        require(m.colours.size <= Colours.MAX_ENTRIES) { "colours" }
+        require(m.colours.all { (k, v) -> Colours.validPath(k) && (v == Colours.NONE || v in Colours.NAMES) }) { "colour" }
+        val body = Json.coloursBody(m)
+        require(body.length <= 64 * 1024) { "colours size" }
+        return Json.colours(call("PUT", "colours", body.toByteArray(Charsets.UTF_8), "application/json", null).body)
     }
 
     fun events(after: Long?, wait: Int, limit: Int = 50): Events {
