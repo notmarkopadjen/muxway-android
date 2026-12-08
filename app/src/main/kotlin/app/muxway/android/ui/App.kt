@@ -58,6 +58,7 @@ fun App(model: AppModel) {
                         is Screen.Scan -> ScanScreen(model)
                         is Screen.Share -> ShareScreen(model)
                         is Screen.View -> ViewScreen(model, s.addresses)
+                        is Screen.NewPane -> NewPaneScreen(model)
                     }
                 }
             }

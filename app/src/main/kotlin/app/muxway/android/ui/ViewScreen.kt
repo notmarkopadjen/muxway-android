@@ -372,7 +372,13 @@ fun ViewScreen(model: AppModel, addresses: List<String>) {
         layout = Layout.CUSTOM
         weights.clear()
     }
-    val writable = state.pane?.writable == true
+    // The empty tile of `+ pane`, while it asks: it takes the focus, and the line is nobody's
+    // while it has it; a press on another tile moves the focus and leaves it standing.
+    val empty = model.newPane?.takeIf { it.into == addresses }
+    val emptyOverFocused = empty != null && tiles.size >= AddMenu.MAX_TILES
+    var emptyFocused by remember(empty) { mutableStateOf(empty != null) }
+    BackHandler(enabled = empty != null) { model.dropNewPane() }
+    val writable = state.pane?.writable == true && !(empty != null && emptyFocused)
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
     val now = ticker()
@@ -712,12 +718,21 @@ fun ViewScreen(model: AppModel, addresses: List<String>) {
                     ) {
                         // A tap in the tiles: the view is in use.
                         model.used()
+                        emptyFocused = false
                         focusedIndex = i
                         focus.requestFocus()
                     }
                 }
             }
-            Tree(shape, weights, Modifier.fillMaxSize(), dropping = tiles.size > 1, onAcross = ::lay, groupOf = { groups[tiles.getOrNull(it) ?: ""] }, tile)
+            // The empty tile: one more tile beside the others (below them on a tall screen), or,
+            // with the tiles at their cap, in the focused tile's place.
+            val drawn = if (empty != null && !emptyOverFocused) WindowLayout.Node.Split(landscape, listOf(shape, WindowLayout.Node.Leaf(tiles.size)), "empty") else shape
+            val withEmpty: @Composable (Int, Modifier) -> Unit = { i, m ->
+                if (empty != null && (i == tiles.size || (emptyOverFocused && i == index))) key("empty") {
+                    EmptyTile(model, emptyFocused, m) { emptyFocused = true }
+                } else tile(i, m)
+            }
+            Tree(drawn, weights, Modifier.fillMaxSize(), dropping = tiles.size > 1, onAcross = ::lay, groupOf = { groups[tiles.getOrNull(it) ?: ""] }, withEmpty)
         }
         Rule()
         if (minimised.isNotEmpty()) MinimisedRow(model, minimised) { show(it) }
@@ -728,6 +743,7 @@ fun ViewScreen(model: AppModel, addresses: List<String>) {
         LaunchedEffect(model.sendError) { if (model.sendError != null) { delay(4000); model.sendError = null } }
         val pane = state.pane
         when {
+            empty != null && emptyFocused -> Text(" new pane · pick where it starts", color = p.dim, modifier = Modifier.padding(4.dp))
             pane == null -> Text(" …", color = p.dim, modifier = Modifier.padding(4.dp))
             !pane.writable -> Text(" read-only · ${pane.address}", color = p.dim, modifier = Modifier.padding(4.dp))
             else -> InputBar(model, state, fieldFocus, onGrow = { slackPx = it }) { gained -> lineFocused = gained; if (gained && hardware && !ime) keyboard?.hide() }
@@ -1016,7 +1032,7 @@ private fun AddMenuPopup(model: AppModel, addresses: List<String>, tiles: List<S
             }
             for (row in rows) when (row) {
                 is AddMenu.Row.NewPane -> item("+ pane", "beside ${row.pane.tab}", row.reason, null) {
-                    onClose(); model.splitWindow(row.pane, into = addresses)
+                    onClose(); model.newPane(row.pane, into = addresses)
                 }
                 is AddMenu.Row.NewSession -> item("+ session", "on ${row.host}", row.reason, null) {
                     onClose(); model.createError = null; model.naming = Naming(row.hub, row.host, into = addresses)

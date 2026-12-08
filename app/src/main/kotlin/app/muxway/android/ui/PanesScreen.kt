@@ -39,6 +39,9 @@ import app.muxway.android.protocol.Desks
 import app.muxway.android.protocol.Groups
 import app.muxway.android.protocol.Lens
 import app.muxway.android.protocol.Pane
+import app.muxway.android.protocol.Projects
+import app.muxway.android.protocol.Colours
+import androidx.compose.foundation.layout.heightIn
 import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -50,6 +53,8 @@ fun PanesScreen(model: AppModel) {
     val several = conns.size > 1
     // Panes that talked lately, from the listing: their rows are kept together and framed.
     val groups = remember(model.panes) { Groups.of(model.panes) }
+    // The pick of a directory's colour, opened by a hold on a project's heading: the hub and the path.
+    var picking by remember { mutableStateOf<Pair<String, String>?>(null) }
 
     Column(Modifier.fillMaxSize().padding(4.dp)) {
         Frame("muxway", crumb = "panes") {
@@ -80,14 +85,26 @@ fun PanesScreen(model: AppModel) {
                             if (starts) Text("+ session · ", color = p.dim, maxLines = 1, modifier = Modifier.clickable { model.createError = null; model.naming = Naming(c.id, host) })
                             Text("online", color = p.dim, maxLines = 1)
                         }) {
-                            // Under a window's panes, when one of them is writable, a row that splits it.
-                            for ((_, inWindow) in panes.groupBy { it.session to it.windowIndex }) {
-                                // The rows of a group side by side, inside one frame in the talk hue.
-                                val pulled = Groups.pullTogether(inWindow, groups) { it.key }
+                            // Inside the host, one group per directory (a project), in the listing's
+                            // order, the panes with none last; a group of one is a row with its
+                            // heading inline. `+ pane` belongs to the window: drawn once, under the
+                            // first group that holds one of its panes, when one of them is writable.
+                            val projects = Projects.of(panes)
+                            val headings = projects.any { it.dir != null }
+                            val drawn = HashSet<Pair<String, Int>>()
+                            for (project in projects) {
+                                val dir = project.dir
+                                val inline = dir != null && project.panes.size == 1
+                                if (dir != null && !inline) ProjectHeading(dir, model.colourOf(project.panes[0]), if (model.picksColours(c.id)) ({ picking = c.id to dir }) else null)
+                                else if (dir == null && headings) Text("  ─ no directory ─", color = p.dim, maxLines = 1, modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp).testTag("no-directory"))
+                                // The rows of a talk group side by side, inside one frame in the talk hue.
+                                val pulled = Groups.pullTogether(project.panes, groups) { it.key }
                                 for (run in Groups.runs(pulled, groups) { it.key }) {
                                     val rows: @Composable () -> Unit = {
                                         for (pane in run.rows) {
                                             PaneRow(pane, model.status(pane, now), model.colourOf(pane), pane.key in model.selected,
+                                                heading = if (inline) Projects.short(dir!!) else null,
+                                                onHeadingHold = if (inline && model.picksColours(c.id)) ({ picking = c.id to dir!! }) else null,
                                                 onTap = { if (model.selected.isEmpty()) model.openPane(pane.key) else model.toggleSelected(pane.key) },
                                                 onHold = { model.toggleSelected(pane.key) },
                                                 onMail = { model.mailOpen = MailTarget(pane.key) })
@@ -95,7 +112,12 @@ fun PanesScreen(model: AppModel) {
                                     }
                                     if (run.group != null) Column(Modifier.fillMaxWidth().border(1.dp, p.talk).testTag("group:${run.group}")) { rows() } else rows()
                                 }
-                                inWindow.firstOrNull { it.writable }?.let { source -> NewPaneRow(enabled = !model.creating) { model.splitWindow(source) } }
+                                for (window in project.panes.map { it.session to it.windowIndex }.distinct()) {
+                                    if (!drawn.add(window)) continue
+                                    panes.filter { (it.session to it.windowIndex) == window }.firstOrNull { it.writable }?.let { source ->
+                                        NewPaneRow(enabled = !model.creating) { model.newPane(source) }
+                                    }
+                                }
                             }
                         }
                     }
@@ -117,6 +139,7 @@ fun PanesScreen(model: AppModel) {
         Text(if (model.selected.isEmpty()) "  tap to open · hold to pick several" else "  ${model.selected.size}/4 · hold to pick more", color = p.dim, modifier = Modifier.padding(4.dp))
     }
     model.naming?.takeIf { it.into == null }?.let { SessionDialog(it, model) }
+    picking?.let { (hub, dir) -> ColourPick(dir, model.pinOf(hub, dir), onPick = { model.pickColour(hub, dir, it); picking = null }) { picking = null } }
     if (model.inboxOpen) InboxSheet(model, now) { model.inboxOpen = false }
     if (model.messagesOpen) MessagesSheet(model) { model.messagesOpen = false }
     model.mailOpen?.let { MailSheet(model, it) { model.mailOpen = null } }
@@ -200,7 +223,7 @@ private fun HostRow(name: String, state: String) {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun PaneRow(pane: Pane, status: Lens.Status, colour: String?, selected: Boolean, onTap: () -> Unit, onHold: () -> Unit, onMail: () -> Unit) {
+private fun PaneRow(pane: Pane, status: Lens.Status, colour: String?, selected: Boolean, heading: String? = null, onHeadingHold: (() -> Unit)? = null, onTap: () -> Unit, onHold: () -> Unit, onMail: () -> Unit) {
     val p = LocalPalette.current
     val fg = if (selected) p.bg else p.ink
     val bg = if (selected) p.ink else p.bg
@@ -209,8 +232,14 @@ private fun PaneRow(pane: Pane, status: Lens.Status, colour: String?, selected: 
         verticalAlignment = Alignment.CenterVertically,
     ) {
         val dim = if (selected) p.bg.copy(alpha = 0.7f) else p.dim
-        // The directory's mark in its colour, before the write mark; a pane without one keeps its ink.
+        // The directory's mark in its colour, before the write mark; a pane without one keeps its
+        // ink. A project of one pane: its heading inline, in the colour, and the hold on it picks.
         DirMark(colour)
+        if (heading != null) {
+            Text(heading, color = p.dir(colour) ?: fg, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(0.8f, fill = false).then(if (onHeadingHold != null) Modifier.combinedClickable(onClick = onTap, onLongClick = onHeadingHold) else Modifier).testTag("heading-inline"))
+            Text(" · ", color = dim, maxLines = 1)
+        }
         Text(if (pane.writable) "* " else "  ", color = fg)
         if (status != Lens.Status.QUIET) {
             // A turn that ended keeps its check in the full ink; working and later stay dim.
@@ -228,4 +257,52 @@ private fun PaneRow(pane: Pane, status: Lens.Status, colour: String?, selected: 
         }
     }
     Rule()
+}
+
+/** `▌ ~/src/muxway`: a project's heading, in its directory's colour; a hold opens the pick of that colour where the hub keeps pins. */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ProjectHeading(dir: String, colour: String?, onHold: (() -> Unit)?) {
+    val p = LocalPalette.current
+    val ink = p.dir(colour) ?: p.ink
+    Row(
+        Modifier.fillMaxWidth().then(if (onHold != null) Modifier.combinedClickable(onClick = {}, onLongClick = onHold) else Modifier)
+            .padding(horizontal = 4.dp, vertical = 4.dp).testTag("project:$dir"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        DirMark(colour)
+        Text(" ${Projects.short(dir)}", color = ink, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/**
+ * The pick of a directory's colour: the twelve names in their hue, *as the path says* (the pin
+ * taken away) and *no colour* (`none`). The path is shown whole, as text. Back leaves it.
+ */
+@Composable
+private fun ColourPick(dir: String, pinned: String?, onPick: (String?) -> Unit, onClose: () -> Unit) {
+    val p = LocalPalette.current
+    Dialog(onDismissRequest = onClose) {
+        Panel("colour", active = true) {
+            Text(dir, color = p.dim, maxLines = 3, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(bottom = 4.dp))
+            LazyColumn(Modifier.heightIn(max = 420.dp)) {
+                item {
+                    val own = Colours.ofPath(dir)
+                    PickRow("▌ as the path says · $own", p.dir(own) ?: p.ink, pinned == null) { onPick(null) }
+                }
+                items(Colours.NAMES) { name -> PickRow("▌ $name", p.dir(name) ?: p.ink, pinned == name) { onPick(name) } }
+                item { PickRow("  no colour", p.ink, pinned == Colours.NONE) { onPick(Colours.NONE) } }
+            }
+            Btn("cancel", onClose)
+        }
+    }
+}
+
+@Composable
+private fun PickRow(label: String, colour: androidx.compose.ui.graphics.Color, chosen: Boolean, onTap: () -> Unit) {
+    val p = LocalPalette.current
+    Row(Modifier.fillMaxWidth().clickable(onClick = onTap).padding(horizontal = 4.dp, vertical = 6.dp).testTag("pick:${label.trim()}"), verticalAlignment = Alignment.CenterVertically) {
+        Text(if (chosen) "● " else "  ", color = p.ink, maxLines = 1)
+        Text(label, color = colour, maxLines = 1)
+    }
 }
