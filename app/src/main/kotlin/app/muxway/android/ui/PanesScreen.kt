@@ -39,6 +39,13 @@ import app.muxway.android.protocol.Desks
 import app.muxway.android.protocol.Groups
 import app.muxway.android.protocol.Lens
 import app.muxway.android.protocol.Pane
+import app.muxway.android.protocol.Cards
+import app.muxway.android.protocol.AddMenu
+import app.muxway.android.protocol.Keys
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.platform.LocalConfiguration
 import app.muxway.android.protocol.Projects
 import app.muxway.android.protocol.Colours
 import androidx.compose.foundation.layout.heightIn
@@ -133,6 +140,9 @@ fun PanesScreen(model: AppModel) {
             // The way to open a selection comes right after the list, not pinned to the screen's foot.
             if (model.selected.isNotEmpty()) item(key = "selection") { SelectionBar(model) }
         }
+        // The status cards: one row under the list, scrolling sideways; the list keeps its height.
+        val cards = remember(model.panes, now) { Cards.of(model.panes) { model.status(it, now) } }
+        if (cards.isNotEmpty()) StatusCards(model, cards, now)
         // A word from the view that ended on the list: the last tile's pane is gone.
         model.told?.let { Text(" $it", color = p.dim, modifier = Modifier.padding(horizontal = 4.dp)) }
         LaunchedEffect(model.told) { if (model.told != null) { delay(4000); model.told = null } }
@@ -304,5 +314,50 @@ private fun PickRow(label: String, colour: androidx.compose.ui.graphics.Color, c
     Row(Modifier.fillMaxWidth().clickable(onClick = onTap).padding(horizontal = 4.dp, vertical = 6.dp).testTag("pick:${label.trim()}"), verticalAlignment = Alignment.CenterVertically) {
         Text(if (chosen) "● " else "  ", color = p.ink, maxLines = 1)
         Text(label, color = colour, maxLines = 1)
+    }
+}
+
+/**
+ * The status cards (the core's `docs/ui-guideline.md` §1.3): a card per status that has panes,
+ * its heading the glyph, the word and the count, a row per pane under it. A tap on a card opens
+ * its first four panes as tiles in an even split and replaces the view; a hold adds them after
+ * the panes the desk holds, up to four; a tap on a row opens that pane alone.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun StatusCards(model: AppModel, cards: List<Cards.Card>, now: Long) {
+    val p = LocalPalette.current
+    val wide = LocalConfiguration.current.screenWidthDp > LocalConfiguration.current.screenHeightDp
+    fun open(card: Cards.Card, adding: Boolean) {
+        val keys = card.panes.map { it.key }
+        val held = if (!adding) emptyList() else card.panes.firstOrNull()?.hub?.let { hub -> Desks.panesOf(model.deskOf(hub) ?: return@let emptyList()).map { Keys.make(hub, it) } }.orEmpty()
+        val o = Cards.opening(keys, held)
+        if (o.keys.isEmpty()) return
+        if (o.left > 0) model.told = "opened the first ${AddMenu.MAX_TILES}; not opened: " + card.panes.filter { it.key !in o.keys }.joinToString(", ") { it.tab }
+        model.opening = AppModel.Opening(o.keys, Cards.even(o.keys.size, wide), null, emptyMap(), o.keys.first())
+        model.open(Screen.View(o.keys))
+    }
+    Row(Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(vertical = 4.dp).testTag("cards"), verticalAlignment = Alignment.Top) {
+        for (card in cards) {
+            val more = card.panes.size > AddMenu.MAX_TILES
+            Column(
+                Modifier.padding(end = 6.dp).widthIn(max = 260.dp).border(1.dp, if (card.kind == Cards.Kind.WAITING) p.ink else p.faint)
+                    .combinedClickable(onClick = { open(card, false) }, onLongClick = { open(card, true) })
+                    .padding(4.dp).testTag("card:${card.kind.word}"),
+            ) {
+                Text("${card.kind.glyph} ${card.kind.word} · ${card.panes.size}${if (more) " · opens the first ${AddMenu.MAX_TILES}" else ""}", color = if (card.kind == Cards.Kind.WAITING) p.bright else p.ink, maxLines = 1)
+                for (pane in card.panes) {
+                    val status = model.status(pane, now)
+                    Row(Modifier.clickable { model.openPane(pane.key) }.padding(vertical = 2.dp).testTag("card-row:${pane.address}"), verticalAlignment = Alignment.CenterVertically) {
+                        DirMark(model.colourOf(pane))
+                        Text(if (pane.writable) "* " else "  ", color = p.ink, maxLines = 1)
+                        if (status != Lens.Status.QUIET) { Mark(status, pane.attention?.kind, if (status == Lens.Status.LATER) p.dim else p.ink); Text(" ", maxLines = 1) }
+                        if (status == Lens.Status.LATER) pane.attention?.kind?.let { Text("· ${Lens.glyph(Lens.Status.WAITING, it)} ", color = p.dim, maxLines = 1) }
+                        Text(pane.tab, color = p.ink, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 140.dp))
+                        Text("  ${pane.host}", color = p.dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+            }
+        }
     }
 }

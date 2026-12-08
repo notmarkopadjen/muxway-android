@@ -95,6 +95,9 @@ class RoundTwoTest {
         assertEquals(Cards.Opening(listOf("x", "a", "b", "c"), 3), Cards.opening(card, listOf("x")))
         assertEquals(Cards.Opening(listOf("b", "x", "a", "c"), 3), Cards.opening(card, listOf("b", "x")))
         assertEquals(Cards.Opening(listOf("a"), 0), Cards.opening(listOf("a")))
+        assertEquals("column", Cards.even(3, wide = false))
+        assertEquals("row", Cards.even(2, wide = true))
+        assertEquals("grid", Cards.even(4, wide = false))
     }
 
     // Where a new pane starts (#130)

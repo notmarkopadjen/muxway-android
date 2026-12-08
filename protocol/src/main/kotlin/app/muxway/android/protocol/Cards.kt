@@ -40,6 +40,9 @@ object Cards {
         }
     }
 
+    /** The even arrangement for [n] tiles: a column on a tall screen and a row on a wide one for two or three, a 2×2 grid for four. */
+    fun even(n: Int, wide: Boolean): String = if (n >= 4) "grid" else if (wide) "row" else "column"
+
     /** What a card opens: its panes after [held] when the hold adds them, up to [max]; [left] is how many of the card's did not fit. */
     data class Opening(val keys: List<String>, val left: Int)
 

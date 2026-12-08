@@ -96,6 +96,8 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.compositeOver
 import app.muxway.android.protocol.TileLook
+import app.muxway.android.protocol.StripOut
+import app.muxway.android.protocol.Cards
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
@@ -617,6 +619,20 @@ fun ViewScreen(model: AppModel, addresses: List<String>) {
         model.open(Screen.View(back))
     }
 
+    // The arrangement this count of tiles last had, for `▦` from one tile.
+    LaunchedEffect(layout, tiles.size) { if (tiles.size > 1 && layout != Layout.CUSTOM) kept.lastFor[tiles.size] = layout }
+    // `▦` with one tile: the panes of the strip open as tiles along it from the pane shown,
+    // coming round past the end, four at most; the parked panes are the minimised row's and stay
+    // there, unwoken. The arrangement the view last had for that many, else an even one.
+    fun layOutStrip() {
+        val open = StripOut.panes(order, focused, AddMenu.MAX_TILES)
+        if (open.size < 2) return
+        touch()
+        val l = kept.lastFor[open.size]?.takeIf { it in Layout.options(open.size) } ?: Layout.from(Cards.even(open.size, landscape), open.size) ?: preset
+        model.opening = AppModel.Opening(open, l.word, null, emptyMap(), focused)
+        model.open(Screen.View(open))
+    }
+
     val swipe = with(LocalDensity.current) { 72.dp.toPx() }
     Column(
         Modifier.fillMaxSize().onKeyEvent(::hardKey).focusRequester(focus).focusable()
@@ -638,6 +654,8 @@ fun ViewScreen(model: AppModel, addresses: List<String>) {
             }
             // ▦: the next preset; held, every split's shares equal. ⊡: the focused pane alone, and back.
             if (tiles.size > 1) Btn("▦", { touch(); layout = layout.next(tiles.size) }, enabled = rearrangeable, onLongClick = { touch(); weights.clear() })
+            // With one tile ▦ lays out the strip; off only when the strip holds no other pane.
+            else Btn("▦", ::layOutStrip, enabled = order.any { it != focused }, modifier = Modifier.testTag("lay-out"))
             if (tiles.size > 1 || TileFit.zoomOut(focused, kept.unzoomed?.panes, model.panes, windowOf, AddMenu.MAX_TILES) != null) Btn("⊡", ::zoom, modifier = Modifier.testTag("zoom"))
             if (hardware) Btn("abc", { ime = !ime; if (ime) { fieldFocus.request(); keyboard?.show() } else keyboard?.hide() }, selected = ime)
             InboxCount(model)
@@ -768,6 +786,8 @@ private class Remembered {
     var sent = ""
     var count = 0
     var moves = 0
+    /** The arrangement the view last had for each count of tiles, for `▦` from one tile. */
+    val lastFor = HashMap<Int, Layout>()
 }
 
 /** How several panes share the screen: a preset by count, or a tree made here ([CUSTOM]). */
