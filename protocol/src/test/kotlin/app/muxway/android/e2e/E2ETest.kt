@@ -30,6 +30,10 @@ import app.muxway.android.protocol.Shares
 import app.muxway.android.protocol.WatchGate
 import app.muxway.android.protocol.WindowLayout
 import app.muxway.android.protocol.Wire
+import app.muxway.android.protocol.Where
+import app.muxway.android.protocol.Starters
+import app.muxway.android.protocol.Cards
+import app.muxway.android.protocol.SomeOfAWindow
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -1896,6 +1900,139 @@ class E2ETest {
         // Set to work again, the mark goes.
         core.notify("working", "")
         waitFor("the mark gone") { api.panes().single().doneAt == 0L }
+    }
+
+    /** The hub makes one pane or session every two seconds per token: each request that may make one waits its turn. */
+    private fun <T> paced(make: () -> T): T { Thread.sleep(2100); return make() }
+
+    @Test
+    fun s46_aNewPaneStartsOnlyWhereTheHostSaysAndAReaderMakesNone() {
+        val (root, repo) = repoUnderRoot()
+        val (api, tok) = setup(preview = root)
+        val host = api.hosts().single { it.name == HOST }
+        assumeTrue("host without the split's dir", host.cwd)
+        val window = "/v1/windows/$HOST/work/0/panes"
+        // A directory outside the roots, one that is no directory, a word for a starter the host
+        // has not got: refused, and nothing is made.
+        assertEquals(400, paced { raw(tok, "POST", window, org.json.JSONObject().put("direction", "v").put("dir", repo.parentFile.parentFile.resolve("elsewhere/repo").canonicalPath).toString()) })
+        assertEquals(400, paced { raw(tok, "POST", window, org.json.JSONObject().put("direction", "v").put("dir", File(repo, "README.md").canonicalPath).toString()) })
+        val missing = Starters.WORDS.firstOrNull { it !in host.starters }
+        if (host.start && missing != null) assertEquals(400, paced { raw(tok, "POST", window, """{"direction":"v","start":"$missing"}""") })
+        // A command is never a starter; home and a directory together are refused by both ends.
+        assertEquals(400, paced { raw(tok, "POST", window, """{"direction":"v","start":"bash -c id"}""") })
+        assertEquals(400, paced { raw(tok, "POST", window, org.json.JSONObject().put("direction", "v").put("dir", repo.canonicalPath).put("home", true).toString()) })
+        assertThrows(IllegalArgumentException::class.java) { api.split(HOST, "work", 0, "v", dir = repo.canonicalPath, home = true) }
+        assertThrows(IllegalArgumentException::class.java) { api.split(HOST, "work", 0, "v", dir = "relative/path") }
+        assertThrows(IllegalArgumentException::class.java) { api.split(HOST, "work", 0, "v", dir = "/a/../b") }
+        assertThrows(IllegalArgumentException::class.java) { api.split(HOST, "work", 0, "v", start = "bash") }
+        // A reader makes nothing anywhere; no token is no answer.
+        val readerTok = core.token(write = null)
+        assertEquals(403, paced { raw(readerTok, "POST", window, org.json.JSONObject().put("direction", "v").put("dir", repo.canonicalPath).toString()) })
+        assertEquals(401, raw("", "POST", window, """{"direction":"v","home":true}"""))
+        assertEquals(1, api.panes().size)
+        assertEquals("1", core.tmux("display-message", "-p", "-t", "work:0", "#{window_panes}").trim())
+    }
+
+    @Test
+    fun f47_aNewPaneStartsInTheDirectoryPickedFromTheRowsOrAtHome() {
+        val (root, repo) = repoUnderRoot()
+        val (api, _) = setup(preview = root)
+        val host = api.hosts().single { it.name == HOST }
+        assumeTrue("host without the split's dir", host.cwd)
+        core.cdTo("work:0.0", repo)
+        waitFor("cwd listed") { api.panes().single().cwd != null }
+        val source = api.panes().single()
+        // The rows the empty tile offers: here first, the host's directories, home last.
+        val sub = File(repo, "docs").also { it.mkdirs() }
+        val rows = Where.rows(api.panes(), source, host, picks = listOf(sub.canonicalPath))
+        assertTrue(rows[0].here)
+        assertEquals(source.cwd, rows[0].dir)
+        assertEquals(sub.canonicalPath, rows[1].dir)
+        assertEquals(host.home, rows.last().home)
+        assertTrue(Where.asks(rows, host))
+        // A pick of a directory starts the pane there, a shell with nothing typed into it.
+        val made = paced { api.split(HOST, "work", 0, Where.direction(source), dir = rows[1].dir) }
+        waitFor("the new pane's directory") { api.panes().firstOrNull { it.paneId == made.paneId }?.cwd == sub.canonicalPath }
+        assertEquals(sub.canonicalPath, core.tmux("display-message", "-p", "-t", made.paneId, "#{pane_current_path}").trim())
+        // Home: a word the agent resolves; the phone is told no path for it.
+        if (host.home) {
+            val home = paced { api.split(HOST, "work", 0, "v", home = true) }
+            assertTrue(home.writable)
+            assertEquals(3, api.panes().size)
+        }
+    }
+
+    @Test
+    fun f48_aColourPickIsWrittenAtItsRevisionAndAStaleOneIsReadAgain() {
+        val (api, tok) = setup()
+        assumeTrue("hub without the colour map", status(tok, "/v1/colours") != 404)
+        val (map, _) = api.colours(null)!!
+        val path = "/home/alice/src/app"
+        // The pick writes the map with the pin, at the revision read.
+        val first = api.putColours(ColourMap(Colours.picked(map.colours, path, "mint"), map.rev))
+        assertEquals("mint", Colours.of(path, first.colours))
+        assertEquals(map.rev + 1, first.rev)
+        // Another client writes in between: the phone's write at the old revision is stale; read
+        // again, the pick applied to what came back, it lands, the other client's pin kept.
+        assertEquals(200, raw(tok, "PUT", "/v1/colours", org.json.JSONObject().put("colours", org.json.JSONObject().put(path, "mint").put("/srv/www", "gold")).put("rev", first.rev).toString()))
+        val stale = assertThrows(ApiException::class.java) { api.putColours(ColourMap(Colours.picked(first.colours, path, Colours.NONE), first.rev)) }
+        assertEquals(409, stale.status)
+        assertEquals("stale", stale.code)
+        val (again, _) = api.colours(null)!!
+        val kept = api.putColours(ColourMap(Colours.picked(again.colours, path, Colours.NONE), again.rev))
+        assertNull(Colours.of(path, kept.colours))
+        assertEquals("gold", kept.colours["/srv/www"])
+        // As the path says: the pin taken away, the formula's colour back.
+        val back = api.putColours(ColourMap(Colours.picked(kept.colours, path, null), kept.rev))
+        assertEquals(Colours.ofPath(path), Colours.of(path, back.colours))
+        // A reader writes nothing, and the client never sends what the hub would refuse.
+        val reader = Api(relay.url, core.token(write = null), "muxway-android-e2e")
+        assertEquals("read_only", assertThrows(ApiException::class.java) { reader.putColours(ColourMap(emptyMap(), back.rev)) }.code)
+        assertThrows(IllegalArgumentException::class.java) { api.putColours(ColourMap(mapOf("relative" to "gold"), back.rev)) }
+        assertThrows(IllegalArgumentException::class.java) { api.putColours(ColourMap(mapOf(path to "crimson"), back.rev)) }
+    }
+
+    @Test
+    fun f49_twoOfAWindowsThreePanesFitItAsOneWithTheThirdInAStack() {
+        val (api, _) = setup()
+        paced { api.split(HOST, "work", 0, "h") }
+        paced { api.split(HOST, "work", 0, "h") }
+        waitFor("three panes listed") { api.panes().size == 3 }
+        val panes = api.panes().sortedBy { it.paneIndex }
+        val host = api.hosts().single { it.name == HOST }
+        // Two tiles side by side, the first and the third pane; the second is not open.
+        val tree = WindowLayout.Node.Split(true, listOf(WindowLayout.Node.Leaf(0), WindowLayout.Node.Leaf(1)), "r")
+        val sizes = listOf(WindowLayout.Size(50, 20), WindowLayout.Size(40, 20))
+        val e = SomeOfAWindow.exact(tree, listOf(0, 1), sizes, listOf(panes[0].paneId, panes[2].paneId), listOf(panes[1].paneId))
+        val r = api.resize(panes[0].address, e.cols, e.rows, window = true, layout = e.layout, client = "e2e", move = host.move)
+        assertFalse(r.held)
+        waitFor("the window laid out for the tiles") {
+            core.tmux("display-message", "-p", "-t", panes[0].paneId, "#{pane_width}").trim() == "50" &&
+                core.tmux("display-message", "-p", "-t", panes[2].paneId, "#{pane_width}").trim() == "40"
+        }
+        assertEquals("${SomeOfAWindow.HIDDEN_COLS}", core.tmux("display-message", "-p", "-t", panes[1].paneId, "#{pane_width}").trim())
+        // A reader's pane in the window: no window fit is sent (the old rule), and the hub refuses one.
+        val readerTok = core.token(write = null)
+        assertEquals(403, post(readerTok, panes[0].address, org.json.JSONObject().put("cols", e.cols).put("rows", e.rows).put("scope", "window").put("layout", e.layout).toString(), "resize"))
+    }
+
+    @Test
+    fun f50_theStatusCardsReadTheListingWaitingAndSleeping() {
+        val (api, _) = setup()
+        val made = api.split(HOST, "work", 0, "v")
+        core.notify("question", "which one?")
+        api.later(made.address, true)
+        waitFor("a notice and a parked pane listed") { api.panes().let { ps -> ps.any { it.attention != null } && ps.any { it.later } } }
+        val panes = api.panes()
+        val cards = Cards.of(panes) { p -> if (p.later) Lens.Status.LATER else if (p.attention != null) Lens.Status.WAITING else Lens.Status.QUIET }
+        assertEquals(listOf(Cards.Kind.WAITING, Cards.Kind.SLEEPING), cards.map { it.kind })
+        assertEquals("$HOST/work/0.0", cards[0].panes.single().address)
+        assertEquals(made.address, cards[1].panes.single().address)
+        // The sleeping card's pane is woken where the token may; a reader may not.
+        val reader = Api(relay.url, core.token(write = null), "muxway-android-e2e")
+        assertEquals(403, assertThrows(ApiException::class.java) { reader.later(made.address, false) }.status)
+        api.later(made.address, false)
+        waitFor("woken") { api.panes().none { it.later } }
     }
 
     @Test
