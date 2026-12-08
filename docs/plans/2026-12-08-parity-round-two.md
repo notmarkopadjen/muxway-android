@@ -269,4 +269,12 @@ or path.
 
 ## Test run
 
-Recorded below once run.
+Local, 2026-12-08, `MUXWAY_UI=0 scripts/e2e.sh` against core `40782fc`,
+commit `e590c6c`, run `20261208-225048-e590c6c`: **435 tests, 0 failed,
+0 skipped**, the five new end-to-end tests among them; the secret search
+clean (258 secrets in 229 logs, none found).
+
+- Not run: the UI tests, `FlowTest`, the new one among them. This
+  machine has no device (`adb` lists none); they compile
+  (`:app:compileDebugAndroidTestKotlin`). Nothing of this round's paint
+  or gestures has been seen on a screen.
