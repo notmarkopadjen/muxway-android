@@ -63,9 +63,20 @@ class TileScaleTest {
     }
 
     @Test
+    fun aScaledTileIsNeverDrawnBelowHalfTheTextSettingAndIsClippedThere() {
+        val d = TileScale.of(fitting = true, held = true, reflow = false, textSp = 12f, fitSp = 0.5f, zoom = 1f)
+        assertEquals(6f, d.drawSp, 0f)
+        assertEquals(12f, d.cellSp, 0f)
+        assertEquals(true, d.clipped)
+        // Pinched, the floor scales with the hand.
+        assertEquals(3f, TileScale.of(fitting = true, held = true, reflow = false, textSp = 12f, fitSp = 0.5f, zoom = 0.5f).drawSp, 0f)
+        // Above the floor nothing is clipped.
+        assertEquals(false, TileScale.of(fitting = true, held = true, reflow = false, textSp = 12f, fitSp = 7f, zoom = 1f).clipped)
+    }
+
+    @Test
     fun theSizeNeverGoesUnderTwo() {
-        val d = TileScale.of(fitting = true, held = true, reflow = false, textSp = 12f, fitSp = 0.5f, zoom = 0.5f)
+        val d = TileScale.of(fitting = true, held = true, reflow = false, textSp = 3f, fitSp = 0.5f, zoom = 0.5f)
         assertEquals(2f, d.drawSp, 0f)
-        assertEquals(6f, d.cellSp, 0f)
     }
 }

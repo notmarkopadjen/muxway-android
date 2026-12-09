@@ -57,6 +57,18 @@ object Colours {
         return if (i < 0) null else (if (paper) PAPER else DARK)[i]
     }
 
+    /**
+     * The map with the owner's pick on [path]: a name of the table pins that colour, [NONE] pins
+     * no colour, null takes the pin away so the path's own colour is drawn again.
+     */
+    fun picked(pins: Map<String, String>, path: String, pick: String?): Map<String, String> {
+        val key = normalise(path)
+        val out = LinkedHashMap(pins)
+        out.remove(key)
+        if (pick != null && (pick == NONE || pick in NAMES)) out[key] = pick
+        return out
+    }
+
     /** Whether [path] is a key the hub would keep: absolute, within the cap, no `..` segment, no control character. */
     fun validPath(path: String): Boolean =
         path.startsWith("/") && path.toByteArray(Charsets.UTF_8).size <= MAX_PATH_BYTES &&

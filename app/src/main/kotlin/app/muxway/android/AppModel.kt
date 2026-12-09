@@ -24,6 +24,9 @@ import app.muxway.android.files.Attachment
 import app.muxway.android.files.Attachments
 import app.muxway.android.protocol.Commands
 import app.muxway.android.protocol.Colours
+import app.muxway.android.protocol.Where
+import app.muxway.android.protocol.Starters
+import app.muxway.android.protocol.ColourMap
 import app.muxway.android.protocol.Desk
 import app.muxway.android.protocol.Desks
 import app.muxway.android.protocol.Feed
@@ -71,7 +74,16 @@ sealed class Screen {
     data object Share : Screen()
     /** The open panes by key (see [Keys]), tiles first in their order. */
     data class View(val addresses: List<String>) : Screen()
+    /** The empty tile alone, opened from the list's `+ pane`: it asks where the pane starts. */
+    data object NewPane : Screen()
 }
+
+/**
+ * A new pane before it is one: the empty tile of the view [into] (null: alone, from the list),
+ * asking where in its host the pane split from [source] starts. Nothing is made on the host
+ * until a row is picked; the tile is this phone's alone, in no desk.
+ */
+data class NewPane(val source: String, val into: List<String>?)
 
 /** The host a session is being named for, in its dialog; [into] is the view that asked, if one did. */
 data class Naming(val hub: String, val host: String, val into: List<String>? = null)
@@ -204,6 +216,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
          */
         var colours by mutableStateOf<Map<String, String>>(emptyMap())
         var coloursEtag: String? = null
+        var coloursRev = 0L
         var coloursOff = false
 
         /** Whether the hub has a transcriber, asked once per connection with the first listing. */
@@ -543,6 +556,8 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         mailOpen = null
         shareOpen = null
         if (s is Screen.Panes) { selected.clear(); refreshList() }
+        // The empty tile is the view's that asked, or the list's alone: going anywhere else takes it away.
+        if (s !is Screen.NewPane && newPane?.let { it.into == null || s !is Screen.View } == true) { newPane = null; newPaneError = null }
         if (s !is Screen.Share) sharing = emptyList()
         if (s is Screen.View) store.saveLastPlace("view") else if (s is Screen.Panes) store.saveLastPlace("list")
         if (s is Screen.View) setView(s.addresses) else screen = s
@@ -608,6 +623,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         try {
             val got = withContext(Dispatchers.IO) { c.api().colours(c.coloursEtag) } ?: return
             c.colours = got.first.colours
+            c.coloursRev = got.first.rev
             c.coloursEtag = got.second.ifEmpty { null }
         } catch (e: ApiException) {
             if (e.code == "unauthorized") tokenRefused(c)
@@ -616,6 +632,51 @@ class AppModel(app: Application) : AndroidViewModel(app) {
             if (e.code == "not_found" || e.code == "read_only") { c.colours = emptyMap(); c.coloursEtag = null }
         }
     }
+
+    /** Whether the pick of a directory's colour is offered on [hub]: a writer's, on a hub that keeps the map. */
+    fun picksColours(hub: String): Boolean = connections.firstOrNull { it.id == hub }?.let { !it.coloursOff && it.panes.any { p -> p.writable } } == true
+
+    /** The pin on [path] of [hub]'s map, by name: a colour, `none`, or null where the path's own colour stands. */
+    fun pinOf(hub: String, path: String): String? = connections.firstOrNull { it.id == hub }?.colours?.get(Colours.normalise(path))
+
+    /**
+     * The owner's pick of a directory's colour: a name of the table, `none`, or null to give the
+     * path its own colour back. Written over the map at the revision last read; `409 stale` reads
+     * it again and writes the pick once more over what came back. The map stays in memory.
+     */
+    fun pickColour(hub: String, path: String, pick: String?) {
+        val c = connections.firstOrNull { it.id == hub } ?: return
+        if (!Colours.validPath(Colours.normalise(path))) return
+        viewModelScope.launch {
+            var tries = 0
+            while (true) {
+                try {
+                    val m = ColourMap(Colours.picked(c.colours, path, pick), c.coloursRev)
+                    val stored = withContext(Dispatchers.IO) { c.api().putColours(m) }
+                    c.colours = stored.colours
+                    c.coloursRev = stored.rev
+                    c.coloursEtag = null
+                    return@launch
+                } catch (e: ApiException) {
+                    if (e.code == "stale" && tries++ == 0) {
+                        c.coloursEtag = null
+                        fetchColours(c)
+                        continue
+                    }
+                    if (e.code == "unauthorized") tokenRefused(c)
+                    if (e.code == "not_found") c.coloursOff = true
+                    told = "the colour was not kept: ${e.message}"
+                    return@launch
+                } catch (e: IllegalArgumentException) {
+                    told = "too many pinned colours"
+                    return@launch
+                }
+            }
+        }
+    }
+
+    /** The colour of a directory of [hub], by name: the owner's pin, else the formula. */
+    fun colourOfDir(hub: String, dir: String): String? = Colours.of(dir, connections.firstOrNull { it.id == hub }?.colours ?: emptyMap())
 
     /** The colour of the pane's directory, by name: the owner's pin, else the formula; null without a directory or under `none`. */
     fun colourOf(pane: Pane?): String? {
@@ -781,6 +842,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     /** Back: pane view, settings and the share chooser return to the list; false when there is nowhere to go. */
     fun back(): Boolean {
         if (screen is Screen.Panes || (screen is Screen.Connect && !ready())) return false
+        if (screen is Screen.NewPane) { dropNewPane(); return true }
         open(if (screen is Screen.Scan) Screen.Connect else Screen.Panes)
         return true
     }
@@ -852,6 +914,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
     fun removeHub(id: String) {
         vault.clear(id)
         forgetRecent()
+        store.forgetPicks(id)
         val hubs = settings.hubs.filter { it.id != id }
         settings = settings.copy(hubs = hubs, current = if (settings.current == id) hubs.firstOrNull()?.id ?: "" else settings.current)
         store.save(settings)
@@ -1017,6 +1080,96 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         it.split(pane.host, pane.session, pane.windowIndex, if (pane.width > 2 * pane.height) "h" else "v")
     }
 
+    /** The empty tile standing, its refusal, and whether its pick is on its way. */
+    var newPane by mutableStateOf<NewPane?>(null)
+    var newPaneError by mutableStateOf<String?>(null)
+    var newPaneStarting by mutableStateOf(false)
+
+    /** What the empty tile's chosen card begins a pane with: a starter's word, "" for the shell; remembered for the next one. */
+    var starter by mutableStateOf(store.starter())
+        private set
+
+    fun chooseStarter(word: String) {
+        starter = word.takeIf { it in Starters.WORDS } ?: ""
+        store.saveStarter(starter)
+    }
+
+    private fun picksKey(source: Pane) = "${source.hub}~${source.host}"
+
+    /** The rows the empty tile offers for a split of [source]. */
+    fun whereRows(source: Pane): List<Where.Row> = Where.rows(panes, source, hostOf(source.key), store.picks(picksKey(source)))
+
+    /** The host of a pane, as the hub lists it. */
+    fun hostFor(key: String): Host? = hostOf(key)
+
+    /**
+     * `+ pane`: an empty tile takes the new pane's place and asks where it starts, in the view
+     * [into] or, from the list, alone; a host with nothing to ask splits at once, as before.
+     */
+    fun newPane(source: Pane, into: List<String>? = null) {
+        if (!source.writable) return
+        if (!Where.asks(whereRows(source), hostOf(source.key))) { splitWindow(source, into); return }
+        newPaneError = null
+        newPaneStarting = false
+        newPane = NewPane(source.key, into)
+        if (into == null) open(Screen.NewPane)
+    }
+
+    /** The empty tile taken away: nothing was made. */
+    fun dropNewPane() {
+        val alone = newPane?.into == null
+        newPane = null
+        newPaneError = null
+        if (alone && screen is Screen.NewPane) open(Screen.Panes)
+    }
+
+    /**
+     * A row of the empty tile picked: the split, where the row says (a directory, home, or
+     * neither for *here*), with what the chosen card names where the host has it. A `rate
+     * limited` answer is tried once more after its two seconds; a refusal is said under the rows
+     * and the tile stays. The directory is kept among the picks once the host made the pane,
+     * and forgotten when the host refuses it.
+     */
+    fun startNewPane(row: Where.Row) {
+        val n = newPane ?: return
+        if (newPaneStarting) return
+        val source = panes.firstOrNull { it.key == n.source } ?: run { dropNewPane(); return }
+        val c = connections.firstOrNull { it.id == source.hub } ?: return
+        val host = hostOf(source.key)
+        val dir = row.dir.takeIf { !row.here && !row.home && it.isNotEmpty() && host?.cwd == true }
+        val home = row.home && host?.home == true
+        val start = Starters.chosen(starter.ifEmpty { null }, host)
+        viewModelScope.launch {
+            newPaneStarting = true
+            newPaneError = null
+            var tries = 0
+            try {
+                while (true) {
+                    try {
+                        val made = withContext(Dispatchers.IO) { c.api().split(source.host, source.session, source.windowIndex, Where.direction(source), dir, home, start) }.copy(hub = c.id)
+                        if (dir != null) store.savePicks(picksKey(source), Where.noted(store.picks(picksKey(source)), dir))
+                        newPane = null
+                        if (made.paneId.isNotEmpty()) { views.remove(made.key); view(made.key).paneId = made.paneId }
+                        open(Screen.View(addTile(n.into.orEmpty(), made.key)))
+                        refreshList(c)
+                        return@launch
+                    } catch (e: ApiException) {
+                        if (e.code == "rate_limited" && tries++ == 0) { delay(2000); continue }
+                        if (e.code == "bad_input" && dir != null) store.savePicks(picksKey(source), store.picks(picksKey(source)) - dir)
+                        if (e.code == "unauthorized") tokenRefused(c)
+                        newPaneError = e.message
+                        return@launch
+                    } catch (e: IllegalArgumentException) {
+                        newPaneError = "that place cannot be asked for"
+                        return@launch
+                    }
+                }
+            } finally {
+                newPaneStarting = false
+            }
+        }
+    }
+
     /** A session named by the person on [host]; its pane opens and the dialog closes. */
     fun startSession(hub: String, host: String, name: String, into: List<String>? = null) {
         val n = name.trim()
@@ -1048,9 +1201,9 @@ class AppModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** [key] as one more pane of the view [open]; at four tiles it takes the first tile's place. */
-    private fun addTile(open: List<String>, key: String): List<String> =
-        if (key in open) open else if (open.size < AddMenu.MAX_TILES) open + key else listOf(key) + open.drop(1)
+    /** [key] as one more pane of the view [open]; at four tiles it takes the focused tile's place ([focusedAt]), else the first's. */
+    private fun addTile(open: List<String>, key: String, focusedAt: Int = 0): List<String> =
+        if (key in open) open else if (open.size < AddMenu.MAX_TILES) open + key else open.mapIndexed { i, a -> if (i == focusedAt.coerceIn(0, open.lastIndex)) key else a }
 
     /** The keys of every hub with a token, as a word, so the follow starts over when the set changes. */
     val connectionIds: String get() = connections.joinToString(" ") { it.id }
@@ -1503,7 +1656,7 @@ class AppModel(app: Application) : AndroidViewModel(app) {
      * Parks the pane for later, or wakes it: a write the hub and the host check. The listing
      * held here is marked at once, so the strip moves the tab, and the hub's is asked again.
      */
-    fun later(key: String, on: Boolean) {
+    fun later(key: String, on: Boolean, done: (Boolean) -> Unit = {}) {
         val c = conn(key)
         viewModelScope.launch {
             try {
@@ -1511,9 +1664,11 @@ class AppModel(app: Application) : AndroidViewModel(app) {
                 c.panes = c.panes.map { if (it.key == key) it.copy(later = on) else it }
                 views[key]?.let { v -> v.pane = v.pane?.copy(later = on) }
                 refreshList(c)
+                done(true)
             } catch (e: ApiException) {
                 sendError = e.message
                 if (e.code == "unauthorized") tokenRefused(c)
+                done(false)
             }
         }
     }

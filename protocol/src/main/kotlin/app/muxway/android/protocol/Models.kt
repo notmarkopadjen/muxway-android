@@ -6,9 +6,11 @@ package app.muxway.android.protocol
  * [dir]: and lists a shell pane's directory under them, so its names on the screen are links;
  * [rename]: and names panes for a writer; [later]: and parks panes for later; [mail]: and holds
  * mail for its panes' processes; [move]: a fit never moves panes on it, so a sized layout that
- * means to move them says so; [brief]: a text may carry the wish for a brief answer.
+ * means to move them says so; [brief]: a text may carry the wish for a brief answer; [cwd]: a
+ * split may name the directory the new pane starts in; [home]: or start it in the home
+ * directory of the agent's user; [start]: or begin it with one of the AI CLIs in [starters].
  */
-data class Host(val name: String, val online: Boolean, val sessions: Boolean = false, val close: Boolean = false, val keys: Int = 0, val preview: Boolean = false, val hub: String = "", val ask: Boolean = false, val dir: Boolean = false, val rename: Boolean = false, val later: Boolean = false, val mail: Boolean = false, val move: Boolean = false, val brief: Boolean = false)
+data class Host(val name: String, val online: Boolean, val sessions: Boolean = false, val close: Boolean = false, val keys: Int = 0, val preview: Boolean = false, val hub: String = "", val ask: Boolean = false, val dir: Boolean = false, val rename: Boolean = false, val later: Boolean = false, val mail: Boolean = false, val move: Boolean = false, val brief: Boolean = false, val cwd: Boolean = false, val home: Boolean = false, val start: Boolean = false, val starters: List<String> = emptyList())
 
 /** A pane this one wrote or mailed to, or was written to by, in the last ten minutes; [way] is `to`, `from` or `both`. */
 data class Talk(val address: String, val paneId: String, val at: Long, val way: String)

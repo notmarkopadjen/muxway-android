@@ -7,15 +7,18 @@ grouped by hub (with more than one) and by host.
 ┌─ muxway · panes ─────── [⚑ 2] [refresh] [settings] ─┐
 ══ home ══════════════════════════════════════════════
 ── alice-laptop ───────────────────────── + session ──
-* build        node          ! permission
+▌ ~/src/muxway
 ┌────────────────────────────────────────────────────┐
-│* work/0.0     Claude · review ✉ 2                   │
-│* work/0.1     Codex · fix                           │
+│▌* work/0.0     Claude · review ✉ 2                  │
+│▌* work/0.1     Codex · fix                          │
 └────────────────────────────────────────────────────┘
 │  + pane
+▌ ~/src/app · * build    node          ! permission
+  ─ no directory ─
   work/1.0     tail
 ── bob-desktop ──────────────────────────── offline ──
 ══ work ═══════════════════════════ ! No connection ══
+┌ ! waiting · 1 ┐ ┌ ⟳ working · 1 ┐ ┌ ☾ sleeping · 2 · … ┐  →
   tap to open · hold to pick several
 ```
 
@@ -42,8 +45,24 @@ grouped by hub (with more than one) and by host.
   client wins (`GET /v1/colours`, read with the listing where the token
   may write, kept in memory, read again on a `colours` event), and a pin
   of `none` takes the mark away; a hub that answers `404` has no pins.
-  The list is not yet grouped by directory and the phone offers no pick:
-  [muxway-android#134](https://github.com/notmarkopadjen/muxway-android/issues/134).
+- Inside a host the panes are gathered into one **project** per
+  directory (`protocol/.../Projects.kt`): the exact path, never across
+  hosts, in the order the listing gives. A project's heading is the
+  directory shortened (`~` for the home directory a path of the usual
+  shape carries, the last three segments when it is long) after a `▌`,
+  both in its colour; a project of one pane is that row, its heading
+  inline before the write mark, so many directories are not a wall of
+  headings. Panes with no directory come last under `─ no directory ─`;
+  a reader, told no directory, sees no headings at all. The strip is
+  never grouped.
+- A **hold on a heading** (the inline one too) opens the **pick** of
+  that directory's colour, where the hub keeps pins and the token may
+  write: the twelve names in their hue, *as the path says* (the pin
+  taken away) and *no colour* (`none`), the current one marked. The pick
+  writes the map (`PUT /v1/colours`) at the revision last read; `409
+  stale` reads it again, applies the pick to what came back and writes
+  once more. A refusal is said on the list's status line. A hub that
+  answers `404` offers no pick.
 - A row is then `*` for a pane this token may write, the lens's glyph, the
   pane's name (its alias when its owner named it, see [pane
   names](pane-names.md); else its command and what the program says of itself, or an
@@ -88,9 +107,34 @@ grouped by hub (with more than one) and by host.
   its left and **open N side by side** at its right, which opens them
   together, up to four.
 - Under the panes of a window where one of them is writable, a dim
-  `│  + pane` row: a tap asks the hub for one more pane in that window
+  `│  + pane` row, drawn once, under the first project that holds one of
+  the window's panes. On a host that has something to ask (its entry in
+  `GET /v1/hosts` lists `home` or `start`, or `cwd` with more than one
+  directory to offer) a tap opens the **empty tile** alone, which asks
+  where the pane starts and what it begins with (see [the pane
+  view](pane-view.md#the-empty-tile)); back returns to the list and
+  nothing was made. On a host with nothing to ask it asks the hub at once
+  for one more pane in that window
   (`POST /v1/windows/{host}/{session}/{window}/panes`, beside the pane
   when it is wide, below it when tall) and opens the new pane.
+- The **status cards**, one row under the list that scrolls sideways
+  (the list keeps its height): a card per status that has panes, in the
+  order they are read, **waiting** (the inbox's order, waiting longest
+  first), **working**, **sleeping** (the parked panes, parked longest
+  first) and **quiet** (a pane with a harness that neither runs nor
+  asks, a turn that ended among them); a plain shell is in no card, and
+  with no card there is no row (`protocol/.../Cards.kt`). A card's
+  heading is the glyph, the word and the count, `· opens the first 4`
+  when it holds more; each row is the directory's mark, the write mark,
+  the badge (a sleeping pane's with what waits underneath, dimmed), the
+  name and the host. A **tap on a card** opens its first four panes as
+  tiles in an even split and replaces the view: a column on a tall
+  screen and a row on a wide one for two or three, a 2×2 grid for four;
+  the panes left out are named on the status line. A **hold on a card**
+  adds its panes after the ones the desk holds, up to four. A tap on a
+  row opens that pane alone. The sleeping card wakes what it opens,
+  where the token may, as every opening of a parked pane does. Nothing
+  is asked of the hub: the cards are a reading of the listing.
 - `+ session` on the host's edge, for a host whose agent starts sessions
   (`"sessions": true` in `GET /v1/hosts`): a small dialog asks for a name
   (`[a-z0-9_-]{1,32}`); **start** or Enter asks the hub
@@ -117,6 +161,16 @@ stateDiagram-v2
 
 ## Security considerations
 
+- The colour map holds the owner's own directories: it is read and
+  written only where the token may write (a reader gets `403
+  read_only` and is told no `cwd`), kept in memory, never logged and
+  never stored; a path is drawn as text. The client writes only keys
+  that are absolute paths the hub would keep and only the thirteen
+  words.
+- The status cards read the listing the list shows; they send nothing
+  but the wake a parked pane's opening always sends, which needs the
+  write grant.
+
 - The list is what the hub says this token may see; the app adds nothing
   and hides nothing.
 - Names, commands, titles and notification texts from the hub are shown as
@@ -124,8 +178,11 @@ stateDiagram-v2
 - Addresses from the list are percent-encoded when they go back into a
   request path.
 - A new pane or session is a shell started on the host. The app sends a
-  direction or a name it checked against the protocol's pattern, nothing
-  else; the hub's write grant and the agent's flag decide, and the hub's
+  direction or a name it checked against the protocol's pattern, and for
+  a pane where it starts: a directory the listing named to this writer
+  or one it picked before, checked against the shape the hub asks of a
+  `dir`, or the word `home`, never both, and a starter only as one of
+  the protocol's six words; never free text; the hub's write grant and the agent's flag decide, and the hub's
   answer, not the tap, is what the app acts on. The rows show where the
   listing says a pane is writable or the host starts sessions; a token
   without the grant gets `read only` back.

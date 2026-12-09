@@ -24,17 +24,21 @@ focused pane.
   by name: the pane's alias when its owner named it (see [pane
   names](pane-names.md)), else an AI agent's status behind its mark
   (Claude's codename behind the spark), else the command and what the
-  program says of itself (see [lenses](lenses.md)). Each tab is **painted with its state** from
-  the [lens](lenses.md): the attention colour when the pane waits
-  for you (`!` `?` `z` `✓`, pulsing), plain otherwise, with the turning
-  ring (`⟳`) while it works and the check in an outlined chip (`✓`,
-  still) when its turn ended. Before the name stands the **directory's
+  program says of itself (see [lenses](lenses.md)). Each tab says three things, each its
+  own way (the core's `docs/ui-guideline.md` §1.2). **In the view**: a
+  box, its border and its ground (at 34 %) in the directory's colour,
+  the ink where there is none. **Not in the view**: no box, stepped back
+  to six tenths. **Waiting**, in the view or not: a glow of the ink
+  around it, the name in the theme's brightest ink and the glyph a
+  filled chip (`!` `?` `z` `✓`), never a filled tab and never dimmed.
+  Otherwise the turning ring (`⟳`) while it works and the check in an
+  outlined chip (`✓`, still) when its turn ended. No tab is bold; the
+  focused one has a bar in the accent under it. Before the name stands the **directory's
   mark**, `▌` in the directory's colour (see [the list](panes.md)): the
   strip is never grouped, so the colour is what ties a tab back to its
   project; a chip of the minimised row carries it too, and a tile's
   header has it as a rule two pixels wide at its left edge. A pane
-  without a directory has none. Selection never changes the colour: the open pane has a thick
-  border and its name in bold. Tapping another tab switches to that pane.
+  without a directory has none. Tapping another tab switches to that pane.
   The strip scrolls when the tabs do not fit and keeps the focused one in
   view, with several panes open as well. The tabs of a group (panes that
   talked lately, see [the list](panes.md)) sit side by side inside one
@@ -89,8 +93,25 @@ focused pane.
   closed tile's is. Minimising is a write: `_` is dim on a read-only
   pane and on a host whose agent is older than the mark, and a parked
   pane a reader opens stays a tile, its name leaning under `☾ later`.
-- The **controls** sit at the right end of the same row: `▦` (with
-  several panes) the next arrangement, held, equal shares; `⊡` zoom
+  A chip of a pane the token can wake also **drags into the view**: a
+  long press lifts it, and it drops as a header does (the middle of a
+  tile takes that tile's place, an edge brings it in beside, the bar
+  between two tiles lays it across; with four tiles every tile is a
+  middle). The drop sends the wake (`POST /v1/panes/{address}/later`)
+  and places the pane once the hub took it; a wake refused is said on
+  the status line and the chip stays in the row. A chip let go in place,
+  or where nothing takes it, stays parked, nothing sent, and opens the
+  pane menu with **☾ wake** first. A tap is still the wake and the tile.
+- The **controls** sit at the right end of the same row: `▦` with
+  several panes the next arrangement, held, equal shares; with **one
+  tile** `▦` lays out the strip: the panes of the strip open as tiles
+  along it from the pane shown, coming round past the end as the swipe
+  does, four at most, the pane shown focused, in the arrangement the
+  view last had for that many tiles, else an even one (a column on a
+  tall screen and a row on a wide one for two or three, a grid for
+  four). The parked panes are the minimised row's and stay there,
+  unwoken; nothing is written, so a reader has it too; it is off only
+  when the strip holds no other pane; `⊡` zoom
   (with several panes, or a pane whose window has more); `abc` the
   on-screen keyboard (only with the hardware keyboard setting); `⚑ n`
   while any pane waits (the
@@ -187,9 +208,30 @@ focused pane.
   line, cut, in the room the name leaves), the size, and `⇗ n`, dim, while
   the pane has live [shares](share.md) made by this token (a tap opens
   the share sheet);
-  the focused one has the thick border and bold name; a waiting tile
-  glows in the ink around its box; a tile of a group that is not focused
-  has its edge in the talk hue, thin and dimmed. A question asked with fixed answers
+  the header **begins with the status cell**: the filled chip of a
+  waiting pane, the ring of a working one, the check of a turn that
+  ended, else its place kept so the names line up, the word staying at
+  the end without a second glyph; a header too narrow gives up the
+  notice's text first, then the word, then the folder and the status,
+  and never the status cell or the name. A tile of a pane with a
+  directory carries its colour as a **tint on the header's ground** (34
+  %, with a line of it under the header) and as a **glow inside the
+  screen's edges** (30 % at the edge, fading to nothing about a
+  twentieth of the tile's shorter side in, the middle the theme's
+  ground), with one tile too, as the web draws it; a working pane steps
+  back to 12 % on the header and 14 % in the screen. A **waiting** tile
+  among several is the only frame that glows: its shadow in the ink
+  around its box, its screen's border in the ink and the glow inside its
+  edges the ink's (38 %) in place of the directory's (on paper, which
+  has no glow, a line of the ink twice as thick). The focused tile has
+  the accent's bar along its header's top and the bold name, and a
+  border in the dim ink like the others. While any tile waits the others
+  **step back**: the focused tile not at all, a done tile's screen to
+  eight tenths, every other tile's screen to a half and its header to
+  seven tenths, and every tile that does not wait takes the working
+  tints (`protocol/.../TileLook.kt`); opacity only, so nothing moves,
+  nothing is dimmed when nothing waits nor with one tile. A tile of a
+  group has its edge in the talk hue, thin and dimmed. A question asked with fixed answers
   (`muxway ask` on the host) shows its choices as buttons after the word:
   a tap sends the choice to the asking process through `/answer`,
   nothing is typed into the pane, and the attention goes with it; the
@@ -226,6 +268,60 @@ focused pane.
   desk in between. Scrolling a pane's history is not use.
 - The line under the input shows the time of the last successful read, or
   the error.
+
+## The empty tile
+
+`+ pane` in the add menu does not make a shell at once where the host
+has something to ask (its `GET /v1/hosts` entry lists `home` or `start`,
+or `cwd` with more than one directory to offer): an **empty tile** takes
+the new pane's place, one more tile beside the others (below them on a
+tall screen), or, with four open, in the focused tile's place, and
+**nothing is made on the host**. The tile is this phone's alone: in no
+desk, seen by no other client. It takes the focus, and the line is
+nobody's while it has it; a tap on another tile moves the focus and
+leaves it standing.
+
+```
+┌ new pane · alice-laptop ─────────────── × ┐
+│ start                                       │
+│ [$ shell] [✳ Claude] [⬡ Codex] [Gemini] …   │
+│ 1  ▌ here · ~/src/muxway                    │
+│ 2  ▌ ~/src/app                              │
+│ 3  ▌ ~/notes                                │
+│                                             │
+│ 0    ~  home                                │
+└─────────────────────────────────────────────┘
+```
+
+- **What the pane begins with**, where the host names its starters
+  (`"start": true`, `"starters"`): a square for the shell and one for
+  each AI CLI of the protocol's fixed list (Claude, Codex, Antigravity,
+  Gemini, Copilot, OpenCode), one the host has not got set back and
+  dead. A tap **chooses** a square and makes nothing; the choice is
+  remembered on the phone for the next empty tile on any host (the
+  shell where the host has not got it).
+- **Where it starts** (`protocol/.../Where.kt`): *here* first, where
+  the pane being split stands (*where it stands* when the phone was not
+  told its directory); the host's other directories from the listing,
+  newest activity first, parked panes among them; the directories this
+  phone started a pane in lately on that host; each once, fourteen rows
+  at most, the first nine numbered; and last, apart, `~  home`, never a
+  path. A directory is offered only where the host lists `cwd`, home
+  only where it lists `home`.
+- A **tap on a row** sends the split (`"dir"` for a directory, `"home":
+  true` for home, neither for *here*, `"start"` with the chosen word)
+  and the tile becomes the new pane; while the host answers it says
+  `starting…` and takes no other tap. A `rate limited` answer is tried
+  once more after its two seconds. A refusal is one line under the rows
+  and the tile stays. `×`, back, or leaving the view takes the tile
+  away, and nothing was made; so does the pane it would split going
+  away.
+- The last picks are kept on the phone per hub and host, the last
+  fourteen, written only after the host made the pane, read back
+  through the shape the hub asks of a `dir`, forgotten when the hub is
+  removed and one by one when the host refuses one.
+- The pane list's `+ pane` row opens the empty tile alone; back returns
+  to the list.
 
 ## The body
 
@@ -311,7 +407,17 @@ flowchart LR
   `"layout_dropped": true` took the size alone, and the listing is read
   again for the window as it is
   ([muxway-android#132](https://github.com/notmarkopadjen/muxway-android/issues/132)). Tiles that are
-  only **some** of a window's panes, or any of them read-only, share one
+  only **some** of a window's panes (two or more), when every pane of
+  the window is listed and writable, **fit the window as one too**: the
+  open panes laid out as the tiles are, exact, and the panes not open
+  first in the places of the other windows' tiles at those tiles' cells,
+  the rest in a stack at the right, 20 columns wide
+  (`protocol/.../Tiles.kt`, `SomeOfAWindow`), so the host shows a
+  window shaped for the tiles and no tile is held; every such window of
+  the view is fitted so, not only one. The tiles follow the host's
+  layout back only when they are every pane of one window. Where a pane
+  of the window is read-only, or the window's layout names a pane the
+  token cannot see, the old rule stays: they share one
   fit, because two fits on one row can only undo each other: the focused
   tile's pane fits (or the first of them, when the focus is in another
   window) and the others say "held", are scaled to their
@@ -330,6 +436,10 @@ flowchart LR
   **gives way to another** in the view keeps the size it was given and is
   not sized again when it comes back at that size; the panes the view
   sized keep their size when the view is left.
+- **Floor.** A scaled tile is never drawn below **half the *text*
+  setting**: a pane too wide for its tile at that size is drawn at it,
+  what does not fit is clipped and the drag pans it sideways, and the
+  header's size says `wider than the tile`.
 - **Width.** In a pane nothing may size, rows are shown at the pane's own width, as tmux
   shows them, and the font is sized so that width fits the tile, never
   larger than the **text** setting. A 96-column pane on a phone comes out
@@ -646,6 +756,20 @@ was the last. See the core's `docs/features/new-panes.md` (Closing a
 pane).
 
 ## Security considerations
+
+- The empty tile sends a directory the listing named to this writer or
+  one this phone picked before, checked against the shape the hub asks
+  of a `dir` (absolute, no `.` or `..` segment, no control character,
+  1024 bytes at most), the word `home`, never both, and a starter only
+  as one of the protocol's six words: never free text, never a command.
+  A read-only token has no `+ pane` and no empty tile. The picks hold
+  directories of the owner's hosts and stay on the device.
+- A chip of the minimised row lifts only where the token may wake it,
+  and its drop sends one wake for one pane; a drop nothing takes sends
+  nothing.
+- A window fitted for some of its panes is fitted only where every pane
+  of it is writable: the hub still checks write on every pane of the
+  layout (`403 read_only`).
 
 - Text loses control characters before it leaves, the newline excepted:
   it is the one the hub admits, and the agent delivers a text with one

@@ -102,4 +102,22 @@ class TileFitTest {
         assertEquals(4, TileFit.zoomOut("a/w/0.4", null, five, w, 4)!!.size)
         assertEquals(true, "a/w/0.4" in TileFit.zoomOut("a/w/0.4", null, five, w, 4)!!)
     }
+
+    @Test
+    fun twoOfThreeWritablePanesOfAWindowFitItAsOneWithTheThirdHidden() {
+        val all = listOf(pane("a/w/0.0", "%1"), pane("a/w/0.1", "%2"), pane("a/w/0.2", "%3"), pane("b/w/0.0", "%5"))
+        val some = TileFit.someFits(listOf("a/w/0.0", "b/w/0.0", "a/w/0.1"), all, windows::getValue)
+        assertEquals(listOf(TileFit.Some(listOf(0, 2), "a/w/0.0", listOf("%1", "%5", "%2"), listOf("%3"))), some)
+        // Every pane of the window open is the whole-window fit's, not this one's.
+        assertEquals(emptyList<TileFit.Some>(), TileFit.someFits(listOf("a/w/0.0", "a/w/0.1", "a/w/0.2"), all, windows::getValue))
+    }
+
+    @Test
+    fun aReadOnlyPaneOrOneTheTokenCannotSeeKeepsTheOldRule() {
+        // The listing's third pane is read-only.
+        assertEquals(emptyList<TileFit.Some>(), TileFit.someFits(listOf("a/w/0.0", "a/w/0.1"), listed, windows::getValue))
+        // The window's layout names a pane the listing does not.
+        val hidden = listOf(pane("a/w/0.0", "%1"), pane("a/w/0.1", "%2"), pane("a/w/0.2", "%3")).map { it.copy(windowLayout = "c5a1,120x30,0,0{40x30,0,0,1,39x30,41,0,2,19x30,81,0,3,19x30,101,0,7}") }
+        assertEquals(emptyList<TileFit.Some>(), TileFit.someFits(listOf("a/w/0.0", "a/w/0.1"), hidden, windows::getValue))
+    }
 }

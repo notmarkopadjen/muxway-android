@@ -1,5 +1,8 @@
 package app.muxway.android.store
 
+import app.muxway.android.protocol.Starters
+import app.muxway.android.protocol.Where
+
 import android.content.Context
 import app.muxway.android.protocol.OpenMode
 import app.muxway.android.protocol.Speech
@@ -122,6 +125,31 @@ class SettingsStore(context: Context) {
 
     fun saveRecent(lines: List<String>) {
         prefs.edit().putString("recent", lines.joinToString("\n")).apply()
+    }
+
+    /**
+     * The directories this phone started a pane in lately, per hub and host (`hub~host`), newest
+     * first: the empty tile offers them after the listing's. Kept on the device only, read back
+     * through the shape the hub asks of a split's `dir`.
+     */
+    fun picks(key: String): List<String> = prefs.getString("where:$key", "")!!.split('\n').filter { it.isNotEmpty() && Where.validDir(it) }.take(Where.MAX)
+
+    fun savePicks(key: String, dirs: List<String>) {
+        prefs.edit().apply { if (dirs.isEmpty()) remove("where:$key") else putString("where:$key", dirs.joinToString("\n")) }.apply()
+    }
+
+    /** Forgets every hub's picks, or one hub's: on sign-out. */
+    fun forgetPicks(hub: String? = null) {
+        val e = prefs.edit()
+        for (k in prefs.all.keys) if (k.startsWith("where:") && (hub == null || k.startsWith("where:$hub~"))) e.remove(k)
+        e.apply()
+    }
+
+    /** What the empty tile's chosen card begins a pane with: a starter's word, or "" for the shell. */
+    fun starter(): String = prefs.getString("starter", "")!!.takeIf { it in Starters.WORDS } ?: ""
+
+    fun saveStarter(word: String) {
+        prefs.edit().putString("starter", word.takeIf { it in Starters.WORDS } ?: "").apply()
     }
 
     /** The newest talk entry looked at, per hub id, so the messages count survives a restart. */

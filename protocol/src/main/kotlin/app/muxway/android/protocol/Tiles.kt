@@ -207,3 +207,81 @@ object Tiles {
         return "${WindowLayout.checksum(body)},$body"
     }
 }
+
+/**
+ * Some of a window's panes as tiles fit the window as one too (the core's `docs/ui-guideline.md`
+ * §1.4, *size*): the tiles' tree with the window's panes not open (hidden, leaves `n` and up) in
+ * the places of the other windows' tiles, as many as there are, and the rest of them in a stack
+ * at the right, [HIDDEN_COLS] wide. A place of another window no hidden pane takes closes up, so a
+ * grid's top row keeps the width the screen gives it. The host shows a window shaped for the
+ * tiles, and no tile is held.
+ */
+object SomeOfAWindow {
+    const val HIDDEN_COLS = 20
+    const val HIDDEN_ROWS = 5
+
+    /** The other windows' tiles a hidden pane stands in for: the first [hidden] of them, in tile order. */
+    fun holes(n: Int, keep: List<Int>, hidden: Int): List<Int> = (0 until n).filter { it !in keep }.take(hidden)
+
+    fun tree(node: WindowLayout.Node, keep: List<Int>, n: Int, hidden: Int): WindowLayout.Node {
+        val holes = holes(n, keep, hidden)
+        fun put(t: WindowLayout.Node): WindowLayout.Node = when (t) {
+            is WindowLayout.Node.Leaf -> holes.indexOf(t.index).let { j -> if (j < 0) t else WindowLayout.Node.Leaf(n + j) }
+            is WindowLayout.Node.Split -> WindowLayout.Node.Split(t.horizontal, t.children.map { put(it) }, t.key)
+        }
+        var sub: WindowLayout.Node? = put(node)
+        for (i in 0 until n) if (i !in keep && i !in holes) sub = sub?.let { without(it, i) }
+        val tiles = sub ?: WindowLayout.Node.Leaf(keep[0])
+        val rest = hidden - holes.size
+        if (rest == 0) return tiles
+        val first = n + holes.size
+        val stack = if (rest == 1) WindowLayout.Node.Leaf(first) else WindowLayout.Node.Split(false, (0 until rest).map { WindowLayout.Node.Leaf(first + it) }, "hidden")
+        return WindowLayout.Node.Split(true, listOf(tiles, stack), "some")
+    }
+
+    // Takes leaf `at` out; a split left with one child gives way to it, one that runs the same
+    // way as its parent joins it. The keys of the splits that stay are kept.
+    private fun without(node: WindowLayout.Node, at: Int): WindowLayout.Node? {
+        if (node is WindowLayout.Node.Leaf) return if (node.index == at) null else node
+        val s = node as WindowLayout.Node.Split
+        val kept = s.children.mapNotNull { without(it, at) }
+        if (kept.isEmpty()) return null
+        if (kept.size == 1) return kept[0]
+        val flat = kept.flatMap { c -> if (c is WindowLayout.Node.Split && c.horizontal == s.horizontal) c.children else listOf(c) }
+        return WindowLayout.Node.Split(s.horizontal, flat, s.key)
+    }
+
+    /**
+     * The exact layout: the kept tiles their cells ([sizes], by tile), a hidden pane in another
+     * window's place that tile's cells, the stack [HIDDEN_COLS] wide, its panes sharing the
+     * tiles' height at [HIDDEN_ROWS] each at least. [ids] are the tiles' pane ids (those of other
+     * windows never reach the layout), [hidden] the window's panes not open.
+     */
+    fun exact(node: WindowLayout.Node, keep: List<Int>, sizes: List<WindowLayout.Size>, ids: List<String>, hidden: List<String>): WindowLayout.Exact {
+        val n = ids.size
+        val k = hidden.size
+        val holes = holes(n, keep, k)
+        val f = holes.size
+        val safe = ids.mapIndexed { i, id -> if (i in keep || i in holes) id else "%0" }
+        val placed = sizes + holes.map { sizes[it] }
+        val own = WindowLayout.exact(tree(node, keep, n, f), placed, safe + hidden.take(f))
+        if (k == f) return own
+        val rest = k - f
+        val rows = maxOf(HIDDEN_ROWS, (own.rows - (rest - 1) + rest - 1) / rest)
+        return WindowLayout.exact(tree(node, keep, n, k), placed + List(rest) { WindowLayout.Size(HIDDEN_COLS, rows) }, safe + hidden)
+    }
+}
+
+/**
+ * `▦` with one tile lays out the strip (the core's `docs/ui-guideline.md` §1.6, *next
+ * arrangement*): the panes of the strip along it from the pane shown, coming round past the end
+ * as *next pane* does, [max] at most; the parked panes are the minimised row's and not the
+ * strip's, so [order] holds none.
+ */
+object StripOut {
+    fun panes(order: List<String>, shown: String, max: Int): List<String> {
+        val at = order.indexOf(shown)
+        if (at < 0) return listOf(shown)
+        return (0 until minOf(order.size, max)).map { order[(at + it) % order.size] }
+    }
+}

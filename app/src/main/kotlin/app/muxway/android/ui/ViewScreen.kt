@@ -94,6 +94,11 @@ import androidx.compose.ui.layout.positionInParent
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
+import app.muxway.android.protocol.TileLook
+import app.muxway.android.protocol.StripOut
+import app.muxway.android.protocol.SomeOfAWindow
+import app.muxway.android.protocol.Cards
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.input.key.KeyEvent
 import androidx.compose.ui.input.key.KeyEventType
@@ -333,19 +338,34 @@ fun ViewScreen(model: AppModel, addresses: List<String>) {
         touch()
         model.addPane(addresses, index, from, full = false)
     }
+    // A pane not open dropped on tile [to]: from the middle it takes the tile's place, from an
+    // edge it comes in beside while there is room for one more.
+    fun placeNew(from: String, to: Int, zone: Tiles.Zone) {
+        run {
+            if (zone == Tiles.Zone.SWAP || addresses.size >= AddMenu.MAX_TILES) {
+                touch()
+                focusedIndex = to
+                model.swap(addresses, addresses.indexOf(tiles[to]), from)
+            } else bring(from) { leaf -> Tiles.dropOn(shape, leaf, to, zone) }
+        }
+    }
     // A header or a tab dropped on a tile: its middle swaps the two, an edge splits that tile's
     // place. A pane not open takes the tile's place from the middle, as a tap on its tab would
     // take the focused tile's, or comes in beside from an edge while there is room for one more.
     fun drop(from: String, to: Int, zone: Tiles.Zone) {
         val at = tiles.indexOf(from)
         if (at == to) return
+        // A chip of the minimised row: the drop wakes the pane and places it, in one action; a
+        // wake the hub refuses leaves it parked, said on the status line.
+        if (at < 0 && from in minimised) {
+            if (!canPark(from)) return
+            waking = waking + from
+            model.later(from, false) { ok -> if (ok) placeNew(from, to, zone) else waking = waking - from }
+            return
+        }
         if (at < 0) {
             if (!listed(from)) return
-            if (zone == Tiles.Zone.SWAP || addresses.size >= AddMenu.MAX_TILES) {
-                touch()
-                focusedIndex = to
-                model.swap(addresses, addresses.indexOf(tiles[to]), from)
-            } else bring(from) { leaf -> Tiles.dropOn(shape, leaf, to, zone) }
+            placeNew(from, to, zone)
             return
         }
         if (!rearrangeable) { refusedMove(); return }
@@ -358,6 +378,14 @@ fun ViewScreen(model: AppModel, addresses: List<String>) {
     // A header or a tab dropped on a divider: the pane across that split, first or last.
     fun lay(from: String, key: String, horizontal: Boolean, first: Boolean) {
         val at = tiles.indexOf(from)
+        // A chip of the minimised row on a divider: woken, then laid across; none at the cap.
+        if (at < 0 && from in minimised) {
+            if (!canPark(from)) return
+            if (addresses.size >= AddMenu.MAX_TILES) { model.told = "up to ${AddMenu.MAX_TILES} panes side by side"; return }
+            waking = waking + from
+            model.later(from, false) { ok -> if (ok) bring(from) { leaf -> Tiles.across(shape, leaf, key, horizontal, first) } else waking = waking - from }
+            return
+        }
         if (at < 0) {
             if (!listed(from)) return
             if (addresses.size >= AddMenu.MAX_TILES) model.told = "up to ${AddMenu.MAX_TILES} panes side by side"
@@ -370,7 +398,13 @@ fun ViewScreen(model: AppModel, addresses: List<String>) {
         layout = Layout.CUSTOM
         weights.clear()
     }
-    val writable = state.pane?.writable == true
+    // The empty tile of `+ pane`, while it asks: it takes the focus, and the line is nobody's
+    // while it has it; a press on another tile moves the focus and leaves it standing.
+    val empty = model.newPane?.takeIf { it.into == addresses }
+    val emptyOverFocused = empty != null && tiles.size >= AddMenu.MAX_TILES
+    var emptyFocused by remember(empty) { mutableStateOf(empty != null) }
+    BackHandler(enabled = empty != null) { model.dropNewPane() }
+    val writable = state.pane?.writable == true && !(empty != null && emptyFocused)
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { focus.requestFocus() }
     val now = ticker()
@@ -382,6 +416,7 @@ fun ViewScreen(model: AppModel, addresses: List<String>) {
     var adding by remember { mutableStateOf(false) }
     var tabMenu by remember { mutableStateOf<String?>(null) }
     var headerMenu by remember { mutableStateOf<String?>(null) }
+    var chipMenu by remember { mutableStateOf<String?>(null) }
     // A header or a tab dragged and let go where nothing takes it (its own tile, the strip, the
     // keys) changed nothing: the drag ends as the hold does, with the pane's menu where it
     // started. The root takes every pane drag but no drop, and reads the session's end.
@@ -392,7 +427,7 @@ fun ViewScreen(model: AppModel, addresses: List<String>) {
                 val e = event.toAndroidDragEvent()
                 if (e.result) return
                 val d = e.localState as? Dragged ?: return
-                if (d.tab) tabMenu = d.address else headerMenu = d.address
+                if (d.chip) chipMenu = d.address else if (d.tab) tabMenu = d.address else headerMenu = d.address
             }
         }
     }
@@ -609,6 +644,20 @@ fun ViewScreen(model: AppModel, addresses: List<String>) {
         model.open(Screen.View(back))
     }
 
+    // The arrangement this count of tiles last had, for `▦` from one tile.
+    LaunchedEffect(layout, tiles.size) { if (tiles.size > 1 && layout != Layout.CUSTOM) kept.lastFor[tiles.size] = layout }
+    // `▦` with one tile: the panes of the strip open as tiles along it from the pane shown,
+    // coming round past the end, four at most; the parked panes are the minimised row's and stay
+    // there, unwoken. The arrangement the view last had for that many, else an even one.
+    fun layOutStrip() {
+        val open = StripOut.panes(order, focused, AddMenu.MAX_TILES)
+        if (open.size < 2) return
+        touch()
+        val l = kept.lastFor[open.size]?.takeIf { it in Layout.options(open.size) } ?: Layout.from(Cards.even(open.size, landscape), open.size) ?: preset
+        model.opening = AppModel.Opening(open, l.word, null, emptyMap(), focused)
+        model.open(Screen.View(open))
+    }
+
     val swipe = with(LocalDensity.current) { 72.dp.toPx() }
     Column(
         Modifier.fillMaxSize().onKeyEvent(::hardKey).focusRequester(focus).focusable()
@@ -630,6 +679,8 @@ fun ViewScreen(model: AppModel, addresses: List<String>) {
             }
             // ▦: the next preset; held, every split's shares equal. ⊡: the focused pane alone, and back.
             if (tiles.size > 1) Btn("▦", { touch(); layout = layout.next(tiles.size) }, enabled = rearrangeable, onLongClick = { touch(); weights.clear() })
+            // With one tile ▦ lays out the strip; off only when the strip holds no other pane.
+            else Btn("▦", ::layOutStrip, enabled = order.any { it != focused }, modifier = Modifier.testTag("lay-out"))
             if (tiles.size > 1 || TileFit.zoomOut(focused, kept.unzoomed?.panes, model.panes, windowOf, AddMenu.MAX_TILES) != null) Btn("⊡", ::zoom, modifier = Modifier.testTag("zoom"))
             if (hardware) Btn("abc", { ime = !ime; if (ime) { fieldFocus.request(); keyboard?.show() } else keyboard?.hide() }, selected = ime)
             InboxCount(model)
@@ -642,7 +693,6 @@ fun ViewScreen(model: AppModel, addresses: List<String>) {
         model.shareOpen?.let { ShareSheet(model, it) { model.shareOpen = null } }
         Rule()
         Box(Modifier.weight(1f)) {
-            val held = if (ids != null) emptySet() else TileFit.held(tiles, focused, windowOf)
             // A pane alone in the view sizes its window, zoomed over its siblings when it has any:
             // listed ones, or the ones its window's layout names that the token cannot see.
             val siblings = { a: String -> TileFit.siblings(a, model.panes, windowOf) }
@@ -680,13 +730,32 @@ fun ViewScreen(model: AppModel, addresses: List<String>) {
                 model.fit(lead, exact.cols.coerceIn(20, 500), exact.rows.coerceIn(5, 300), window = true, layout = exact.layout, mates = tiles)
             }
             val sent = ids != null && model.view(lead).fitted
+            // Some of a window's panes as tiles (two or more), every pane of it writable: the
+            // window is fitted as one too, the open panes laid out as the tiles are and the rest
+            // in the other windows' places or a stack at the right, so no tile is held. Every
+            // such window of the view; where a pane of it is read-only, the old rule: one tile
+            // carries the fit and the others are held.
+            val someFits = if (ids != null || !tiles.all { it in sizes }) emptyList() else TileFit.someFits(tiles, model.panes, windowOf).mapNotNull { g ->
+                val e = runCatching { SomeOfAWindow.exact(shape, g.keep, tiles.map { sizes.getValue(it) }, g.tileIds, g.hidden) }.getOrNull() ?: return@mapNotNull null
+                g to e
+            }
+            for ((g, e) in someFits) key("some:${g.lead}") {
+                LaunchedEffect(e.layout, imeUp) {
+                    if (imeUp) return@LaunchedEffect
+                    model.fit(g.lead, e.cols.coerceIn(20, 500), e.rows.coerceIn(5, 300), window = true, layout = e.layout, mates = g.keep.map { tiles[it] })
+                }
+            }
+            val someOf = someFits.flatMap { (g, e) -> g.keep.map { i -> tiles[i] to Pair(g.lead, e.sizes[i]) } }.toMap()
+            val held = if (ids != null) emptySet() else TileFit.held(tiles.filter { it !in someOf }, focused, windowOf)
             val groups = remember(model.panes) { Groups.of(model.panes) }
+            // Each tile's paint among the others: the waiting one glows, the others step back.
+            val looks = TileLook.of(tiles.map { k -> (model.view(k).pane ?: model.panes.firstOrNull { it.key == k })?.let { model.status(it, now) } }, index)
             val tile: @Composable (Int, Modifier) -> Unit = { i, m ->
                 key(tiles[i]) {
                     PaneTile(
                         model, tiles[i], i == index, tiles.size > 1, tiles[i] in groups, tiles[i] in held, siblings(tiles[i]),
-                        tiles.none { it != tiles[i] && windowOf(it) == windowOf(tiles[i]) }, ids != null,
-                        exact?.sizes?.get(i)?.takeIf { sent }, now, if (i in bottom) slackPx else 0, m,
+                        tiles.none { it != tiles[i] && windowOf(it) == windowOf(tiles[i]) }, ids != null || tiles[i] in someOf,
+                        exact?.sizes?.get(i)?.takeIf { sent } ?: someOf[tiles[i]]?.takeIf { (lead, _) -> model.view(lead).fitted }?.second, now, if (i in bottom) slackPx else 0, looks[i], m,
                         onMeasured = { sizes[tiles[i]] = it },
                         onDrop = { from, zone -> drop(from, i, zone) },
                         onZoom = ::zoom,
@@ -708,15 +777,24 @@ fun ViewScreen(model: AppModel, addresses: List<String>) {
                     ) {
                         // A tap in the tiles: the view is in use.
                         model.used()
+                        emptyFocused = false
                         focusedIndex = i
                         focus.requestFocus()
                     }
                 }
             }
-            Tree(shape, weights, Modifier.fillMaxSize(), dropping = tiles.size > 1, onAcross = ::lay, groupOf = { groups[tiles.getOrNull(it) ?: ""] }, tile)
+            // The empty tile: one more tile beside the others (below them on a tall screen), or,
+            // with the tiles at their cap, in the focused tile's place.
+            val drawn = if (empty != null && !emptyOverFocused) WindowLayout.Node.Split(landscape, listOf(shape, WindowLayout.Node.Leaf(tiles.size)), "empty") else shape
+            val withEmpty: @Composable (Int, Modifier) -> Unit = { i, m ->
+                if (empty != null && (i == tiles.size || (emptyOverFocused && i == index))) key("empty") {
+                    EmptyTile(model, emptyFocused, m) { emptyFocused = true }
+                } else tile(i, m)
+            }
+            Tree(drawn, weights, Modifier.fillMaxSize(), dropping = tiles.size > 1, onAcross = ::lay, groupOf = { groups[tiles.getOrNull(it) ?: ""] }, withEmpty)
         }
         Rule()
-        if (minimised.isNotEmpty()) MinimisedRow(model, minimised) { show(it) }
+        if (minimised.isNotEmpty()) MinimisedRow(model, minimised, ::canPark, menu = chipMenu, onMenuClose = { chipMenu = null }, onHold = { chipMenu = it }) { show(it) }
         // Refusals and notices pass, as the browser's toasts do.
         model.sendError?.let { Text(" ! $it", color = p.alert, modifier = Modifier.padding(horizontal = 4.dp)) }
         model.told?.let { Text(" $it", color = p.dim, modifier = Modifier.padding(horizontal = 4.dp)) }
@@ -724,6 +802,7 @@ fun ViewScreen(model: AppModel, addresses: List<String>) {
         LaunchedEffect(model.sendError) { if (model.sendError != null) { delay(4000); model.sendError = null } }
         val pane = state.pane
         when {
+            empty != null && emptyFocused -> Text(" new pane · pick where it starts", color = p.dim, modifier = Modifier.padding(4.dp))
             pane == null -> Text(" …", color = p.dim, modifier = Modifier.padding(4.dp))
             !pane.writable -> Text(" read-only · ${pane.address}", color = p.dim, modifier = Modifier.padding(4.dp))
             else -> InputBar(model, state, fieldFocus, onGrow = { slackPx = it }) { gained -> lineFocused = gained; if (gained && hardware && !ime) keyboard?.hide() }
@@ -748,6 +827,8 @@ private class Remembered {
     var sent = ""
     var count = 0
     var moves = 0
+    /** The arrangement the view last had for each count of tiles, for `▦` from one tile. */
+    val lastFor = HashMap<Int, Layout>()
 }
 
 /** How several panes share the screen: a preset by count, or a tree made here ([CUSTOM]). */
@@ -858,22 +939,25 @@ private fun Tree(
 }
 
 /**
- * The colours a pane's state paints a tab or header with: background, then ink. Only waiting
- * paints; a working pane is plain, its ring and word say it.
+ * The ink a pane's state writes a tab's or a header's name in: a waiting pane's in the theme's
+ * brightest ink, every other in the ink. Waiting is a glow, never a filled ground.
  */
 @Composable
-private fun stateColours(status: Lens.Status?): Pair<Color, Color> {
+private fun inkOf(status: Lens.Status?): Color {
     val p = LocalPalette.current
-    return if (status == Lens.Status.WAITING) p.attention to p.bg else p.panel to p.ink
+    return if (status == Lens.Status.WAITING) p.bright else p.ink
 }
 
-/** The dimmer ink for a status next to [ink]: the theme's dim on plain ground, a fainter ink on painted. */
+/** The dimmer ink for a status and the folder. */
 @Composable
-private fun dimOf(status: Lens.Status?, ink: Color): Color = if (status == Lens.Status.WAITING) ink.copy(alpha = 0.7f) else LocalPalette.current.dim
+private fun dimOf(status: Lens.Status?, ink: Color): Color = LocalPalette.current.dim
 
-/** The mail count's colour: the talk hue on plain ground, the state's paint wins on a painted tab or header. */
+/** The mail count's colour: the talk hue, on a waiting header too. */
 @Composable
-private fun mailOf(status: Lens.Status?, ink: Color): Color = if (status == Lens.Status.WAITING) ink else LocalPalette.current.talk
+private fun mailOf(status: Lens.Status?, ink: Color): Color = LocalPalette.current.talk
+
+/** A colour laid over the ground at [alpha], as one opaque colour. */
+private fun tinted(c: Color, alpha: Float, ground: Color): Color = c.copy(alpha = alpha).compositeOver(ground)
 
 /**
  * Every pane the token may read, each painted with its state: attention colour when it waits for
@@ -909,12 +993,20 @@ private fun Tabs(
                     val isOpen = address in open
                     val isFocused = address == focused
                     val status = pane?.let { model.status(it, now) }
-                    val (back, ink) = stateColours(status)
-                    val border: Dp = if (isFocused) 3.dp else if (isOpen) 2.dp else 1.dp
+                    val ink = inkOf(status)
+                    val waiting = status == Lens.Status.WAITING
+                    // In the view: a box, its border and its ground (34 %) in the directory's
+                    // colour, the ink where there is none. Not in the view: no box, stepped back to
+                    // six tenths. Waiting, in the view or not: the ink's glow, never dimmed. No tab is
+                    // bold; the focused one has the accent's bar under it.
+                    val dir = p.dir(model.colourOf(pane)) ?: p.ink
+                    val box = if (isOpen) Modifier.border(1.dp, dir).background(tinted(dir, TileLook.HEADER_TINT, p.bg)) else Modifier
+                    val bar = if (isFocused) Modifier.drawBehind { drawRect(p.accent, topLeft = Offset(0f, size.height - 3.dp.toPx()), size = Size(size.width, 3.dp.toPx())) } else Modifier
                     // The drag source comes before the border and the ground, so the whole painted
                     // tab is what travels under the finger.
                     Row(
-                        Modifier.padding(2.dp)
+                        Modifier.padding(4.dp)
+                            .then(if (waiting) Modifier.glow(p.ink, pulse()) else Modifier)
                             .clickable { onTap(address) }
                             .dragAndDropSource {
                                 // The drag starts with the first movement after the long press; let
@@ -926,16 +1018,17 @@ private fun Tabs(
                                     onDragEnd = { if (!moved) hold(address) },
                                 ) { _, _ -> if (!moved) { moved = true; startTransfer(DragAndDropTransferData(paneClip(address), localState = Dragged(address, tab = true))) } }
                             }
-                            .border(border, if (isOpen) p.ink else p.faint).background(back)
+                            .then(box).then(if (waiting) Modifier.border(1.dp, p.ink) else Modifier).then(bar)
+                            .alpha(if (isOpen || waiting) 1f else 0.6f)
                             .padding(horizontal = 8.dp, vertical = 5.dp)
                             .testTag("tab:${Keys.address(address)}"),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         // The directory's mark ties a tab back to its project: the strip is never grouped.
                         DirMark(model.colourOf(pane))
-                        if (status != null && status != Lens.Status.QUIET) { Mark(status, pane?.attention?.kind, ink); Text(" ", maxLines = 1) }
-                        if (pane != null) PaneName(pane, ink, dimOf(status, ink), bold = isFocused, tab = true, mail = mailOf(status, ink), onMail = { model.mailOpen = MailTarget(address) })
-                        else Text(Keys.address(address).substringAfter('/'), color = ink, maxLines = 1, style = LocalTextStyle.current.copy(fontWeight = if (isFocused) FontWeight.Bold else FontWeight.Normal, shadow = null))
+                        if (status != null && status != Lens.Status.QUIET) { StatusCell(status, pane?.attention?.kind, p.ink) }
+                        if (pane != null) PaneName(pane, ink, dimOf(status, ink), tab = true, mail = mailOf(status, ink), onMail = { model.mailOpen = MailTarget(address) })
+                        else Text(Keys.address(address).substringAfter('/'), color = ink, maxLines = 1, style = LocalTextStyle.current.copy(shadow = null))
                         if (menu == address) PaneMenu(model, address, onBeside = { onBeside(address) }, onClose = onMenuClose, onPartner = { onPartner(address, it) })
                     }
                 }
@@ -949,16 +1042,28 @@ private fun Tabs(
  * each with the moon, the glyph of what waits underneath dimmed and its name, painted from the
  * listing (nothing of its own is read); a tap wakes the pane and brings it back as a tile.
  */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun MinimisedRow(model: AppModel, keys: List<String>, onTap: (String) -> Unit) {
+private fun MinimisedRow(model: AppModel, keys: List<String>, canWake: (String) -> Boolean, menu: String?, onMenuClose: () -> Unit, onHold: (String) -> Unit, onTap: (String) -> Unit) {
     val p = LocalPalette.current
     Row(Modifier.fillMaxWidth().background(p.bg).horizontalScroll(rememberScrollState()).testTag("minimised"), verticalAlignment = Alignment.CenterVertically) {
         Text(" _ ", color = p.faint, maxLines = 1)
         for (k in keys) key(k) {
             val pane = model.panes.firstOrNull { it.key == k }
             val kind = pane?.attention?.kind
+            // A chip the token can wake lifts on a long press and drags into the view as a tab
+            // does: the drop wakes it and places it. Let go in place, its menu opens, *wake* first.
+            val hold by rememberUpdatedState(onHold)
             Row(
-                Modifier.padding(2.dp).border(1.dp, p.ink).background(p.panel).clickable { onTap(k) }.padding(horizontal = 8.dp, vertical = 4.dp).testTag("minimised:${Keys.address(k)}"),
+                Modifier.padding(2.dp).clickable { onTap(k) }
+                    .then(if (canWake(k)) Modifier.dragAndDropSource {
+                        var moved = false
+                        detectDragGesturesAfterLongPress(
+                            onDragStart = { moved = false },
+                            onDragEnd = { if (!moved) hold(k) },
+                        ) { _, _ -> if (!moved) { moved = true; startTransfer(DragAndDropTransferData(paneClip(k), localState = Dragged(k, tab = true, chip = true))) } }
+                    } else Modifier)
+                    .border(1.dp, p.ink).background(p.panel).padding(horizontal = 8.dp, vertical = 4.dp).testTag("minimised:${Keys.address(k)}"),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Mark(Lens.Status.LATER, kind, p.ink)
@@ -967,6 +1072,7 @@ private fun MinimisedRow(model: AppModel, keys: List<String>, onTap: (String) ->
                 DirMark(model.colourOf(pane))
                 if (pane != null) PaneName(pane, p.ink, p.dim, tab = true, mail = p.talk, onMail = { model.mailOpen = MailTarget(k) })
                 else Text(Keys.address(k).substringAfter('/'), color = p.ink, maxLines = 1, style = LocalTextStyle.current.copy(shadow = null))
+                if (menu == k) PaneMenu(model, k, onBeside = null, onClose = onMenuClose, onWake = { onTap(k) })
             }
         }
     }
@@ -1000,7 +1106,7 @@ private fun AddMenuPopup(model: AppModel, addresses: List<String>, tiles: List<S
             }
             for (row in rows) when (row) {
                 is AddMenu.Row.NewPane -> item("+ pane", "beside ${row.pane.tab}", row.reason, null) {
-                    onClose(); model.splitWindow(row.pane, into = addresses)
+                    onClose(); model.newPane(row.pane, into = addresses)
                 }
                 is AddMenu.Row.NewSession -> item("+ session", "on ${row.host}", row.reason, null) {
                     onClose(); model.createError = null; model.naming = Naming(row.hub, row.host, into = addresses)
@@ -1265,7 +1371,7 @@ private fun InputBar(model: AppModel, state: PaneState, fieldFocus: FieldFocus, 
 @Composable
 private fun PaneTile(
     model: AppModel, address: String, focused: Boolean, several: Boolean, grouped: Boolean, shared: Boolean, siblings: Boolean,
-    sole: Boolean, windowFit: Boolean, expected: WindowLayout.Size?, now: Long, slackPx: Int, modifier: Modifier,
+    sole: Boolean, windowFit: Boolean, expected: WindowLayout.Size?, now: Long, slackPx: Int, look: TileLook.Look, modifier: Modifier,
     onMeasured: (WindowLayout.Size) -> Unit, onDrop: (String, Tiles.Zone) -> Unit, onZoom: () -> Unit, onClose: () -> Unit, onCloseTile: () -> Unit,
     onMinimise: (() -> Unit)?, onFile: (Shown) -> Unit, onChanges: () -> Unit, onName: () -> Unit, onShare: () -> Unit, onPrompt: () -> Unit, ghost: String? = null,
     menu: Boolean = false, onMenu: () -> Unit = {}, onMenuClose: () -> Unit = {}, onPartner: (String) -> Unit = {},
@@ -1291,8 +1397,7 @@ private fun PaneTile(
 
     val pane = state.pane
     val status = pane?.let { model.status(it, now) }
-    val (back, ink) = stateColours(status)
-    val edge: Dp = if (several && focused) 3.dp else 1.dp
+    val ink = inkOf(status)
     // A writable pane on a host with preview roots is asked for its repository's changes every
     // ten seconds, for the count in the header.
     val tracks = pane?.writable == true && model.hostPreviews(address)
@@ -1339,10 +1444,14 @@ private fun PaneTile(
     }
     val waiting = status == Lens.Status.WAITING
     val dirColour = p.dir(model.colourOf(model.panes.firstOrNull { it.key == address } ?: state.pane))
-    // A waiting pane's cell glows in the ink, outside its box: nothing around it moves.
-    val glow = if (waiting) Modifier.glow(p.ink, pulse()) else Modifier
-    // A tile of a group wears one thin dimmed edge in the talk hue; the focused one keeps the ink.
-    val edgeColour = if (several && focused) p.ink else if (grouped) p.talk.copy(alpha = 0.4f) else p.faint
+    // Among several tiles the waiting tile's is the only frame that glows: its shadow in the ink,
+    // outside its box so nothing around it moves, and its border in the ink (on paper, which has
+    // no glow, a line of the ink twice as thick). The focused tile has the accent's bar and the
+    // bold name, and a border in the dim ink like the rest; one tile is never framed.
+    val glow = if (waiting && several && !p.light) Modifier.glow(p.ink, pulse()) else Modifier
+    // A tile of a group wears one thin dimmed edge in the talk hue.
+    val edgeColour = if (waiting && several) p.ink else if (grouped) p.talk.copy(alpha = 0.4f) else p.faint
+    val edge: Dp = if (waiting && several && p.light) 2.dp else 1.dp
     Column(
         modifier.padding(2.dp).then(glow).border(edge, edgeColour).clickable(onClick = onFocus)
             .onGloballyPositioned { bounds = it.boundsInRoot() }
@@ -1353,7 +1462,7 @@ private fun PaneTile(
         // header under the finger; held and let go in place, it opens the pane's menu, as does a
         // drag nothing took (the view's root reads how it ended); a double tap zooms the pane.
         val held by rememberUpdatedState(onMenu)
-        val header = Modifier.fillMaxWidth()
+        val header = Modifier.fillMaxWidth().alpha(look.header)
             .then(if (several) Modifier.dragAndDropSource {
                 var moved = false
                 detectDragGesturesAfterLongPress(
@@ -1364,9 +1473,15 @@ private fun PaneTile(
                 // Alone, the header has nowhere to go: the hold opens the menu when let go, moved or not.
                 detectDragGesturesAfterLongPress(onDragEnd = { held() }) { _, _ -> }
             })
-            .background(back)
-            // The directory's colour, a rule two pixels wide at the header's left edge.
-            .then(dirColour?.let { c -> Modifier.drawBehind { drawRect(c, size = Size(2.dp.toPx(), size.height)) } } ?: Modifier)
+            // The header's ground tinted with the directory's colour, a line of it under the
+            // header, and a rule two pixels wide at its left edge; the focused tile's accent bar
+            // along its top. A waiting header keeps its tint: the state is the glow and the chip.
+            .background(dirColour?.let { tinted(it, look.headerTint, p.panel) } ?: p.panel)
+            .then(dirColour?.let { c -> Modifier.drawBehind {
+                drawRect(c, size = Size(2.dp.toPx(), size.height))
+                drawRect(c, topLeft = Offset(0f, size.height - 1.dp.toPx()), size = Size(size.width, 1.dp.toPx()))
+            } } ?: Modifier)
+            .then(if (several && focused) Modifier.drawBehind { drawRect(p.accent, size = Size(size.width, 3.dp.toPx())) } else Modifier)
             .padding(horizontal = 4.dp, vertical = 2.dp)
             .pointerInput(address) { detectTapGestures(onDoubleTap = { onZoom() }, onTap = { onFocus() }) }
             .testTag("header")
@@ -1379,8 +1494,13 @@ private fun PaneTile(
         val heldSize = pane?.writable == true && TileFit.heldSize(shared, state.fitHeld, windowFit, expected, pane.width, pane.height, state.fitKey)
         // Who holds it: another client's fit is named, and the client touched last wins (below).
         val holder = Held.of(heldSize && !shared, pane?.sizedBy, model.clientLabel)
+        // Drawn at the floor and clipped: the header's size says so (set by the screen below).
+        var clipped by remember(address) { mutableStateOf(false) }
         Row(header, verticalAlignment = Alignment.CenterVertically) {
+            // The status first, before the mark: its place kept when there is none.
+            StatusCell(status?.takeIf { it != Lens.Status.QUIET }, pane?.attention?.kind, p.ink)
             Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically) {
+                DirMark(model.colourOf(pane))
                 if (pane != null) {
                     // The name, tapped on the focused tile, opens the name sheet; it keeps the header's double tap.
                     val name = Modifier.weight(1f, fill = false).pointerInput(address, focused) {
@@ -1392,9 +1512,8 @@ private fun PaneTile(
             }
             if (status != null && status != Lens.Status.QUIET) {
                 val kind = pane?.attention?.kind
-                Text(" ", maxLines = 1)
-                Mark(status, kind, ink)
-                Text(" ${Lens.word(status, kind)} ", color = ink, maxLines = 1, modifier = if (waiting) Modifier.alpha(pulse()) else Modifier)
+                // The word at the header's end, without a second glyph: the status cell has it.
+                Text(" ${Lens.word(status, kind)} ", color = ink, maxLines = 1)
                 // What waits under a parked pane's mark, dimmed, so it is not lost.
                 if (status == Lens.Status.LATER && kind != null) Text("· ${Lens.glyph(Lens.Status.WAITING, kind)} $kind ", color = dimOf(status, ink), maxLines = 1)
                 // A question's or a permission's own words, in the room the name leaves.
@@ -1405,7 +1524,7 @@ private fun PaneTile(
             }
             if (menu) PaneMenu(model, address, onBeside = null, onClose = onMenuClose, onPartner = onPartner, onAcross = onAcross, acrossNow = acrossNow)
             if (pane?.writable == true) {
-                Text(" ${pane.width}×${pane.height}${if (heldSize) " " + Held.words(holder) else ""} ", color = if (heldSize) p.alert else ink, maxLines = 1, modifier = Modifier.testTag("size"))
+                Text(" ${pane.width}×${pane.height}${if (heldSize) " " + Held.words(holder) else ""}${if (clipped) " · wider than the tile" else ""} ", color = if (heldSize) p.alert else ink, maxLines = 1, modifier = Modifier.testTag("size"))
             }
             // The pane's live shares made by this token, counted and dim; a tap opens the share sheet.
             if (pane != null && pane.shared > 0) {
@@ -1433,7 +1552,18 @@ private fun PaneTile(
                 Text(" × ", color = ink, maxLines = 1, modifier = Modifier.clickable(onClick = onCloseTile).testTag("close"))
             }
         }
-        BoxWithConstraints(Modifier.fillMaxWidth().weight(1f).background(p.panel)) {
+        // The screen: the directory's glow inside its edges (the ink's, stronger, while the pane
+        // waits), about a twentieth of the tile's shorter side deep, the middle the theme's own
+        // ground; stepped back by opacity while another tile waits.
+        val glowColour = if (waiting) p.ink else dirColour
+        var screenPx by remember { mutableStateOf(Size(0f, 0f)) }
+        val depth = with(LocalDensity.current) { TileLook.glowDepth(screenPx.width, screenPx.height, 6.dp.toPx()).toDp() }
+        BoxWithConstraints(
+            Modifier.fillMaxWidth().weight(1f).alpha(look.screen).background(p.panel)
+                .onSizeChanged { screenPx = Size(it.width.toFloat(), it.height.toFloat()) }
+                .then(if (glowColour != null && !p.light) Modifier.innerGlow(glowColour, look.screenGlow, depth) else if (glowColour != null) Modifier.innerGlow(glowColour, look.screenGlow * 0.6f, depth) else Modifier)
+                .then(if (waiting && several) Modifier.border(1.dp, p.ink) else Modifier),
+        ) {
             val base = LocalTextStyle.current
             val measurer = rememberTextMeasurer()
             val density = LocalDensity.current
@@ -1455,6 +1585,7 @@ private fun PaneTile(
             // scaled to the host's columns never asks for them.
             val scale = TileScale.of(fitting, heldSize, reflow, maxSp, fitSp, zoom)
             val sizeSp = scale.drawSp
+            LaunchedEffect(scale.clipped) { clipped = scale.clipped }
             val lineSp = sizeSp * 1.2f
             val colPx = advance100 * sizeSp / 100f
             val rowPx = with(density) { lineSp.sp.toPx() }
@@ -1676,7 +1807,7 @@ private const val MIME = "application/x-muxway-pane"
 private fun paneClip(address: String) = ClipData("pane", arrayOf(MIME), ClipData.Item(address))
 
 /** What a drag carries inside the app: the pane's key and whether a tab or a tile's header started it. */
-private class Dragged(val address: String, val tab: Boolean)
+private class Dragged(val address: String, val tab: Boolean, val chip: Boolean = false)
 
 private fun dragged(e: DragEvent): String? =
     e.clipData?.takeIf { it.description.hasMimeType(MIME) && it.itemCount > 0 }?.getItemAt(0)?.text?.toString()
