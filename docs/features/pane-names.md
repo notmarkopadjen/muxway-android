@@ -17,12 +17,14 @@ pane*).
   bash` for a shell. The tab shows the alias alone. Without an alias
   nothing changes: Claude's codename, the command, the title (see
   [lenses](lenses.md)).
-- **The folder.** The listing carries `cwd` for a pane whose directory
-  lies under one of the host's preview roots, for a writer, whatever the
-  program (a Claude pane's is the checkout it was started in). The tile
-  header shows its last segment in italics after the name, before the
-  status; the name sheet shows the whole path. A pane outside the roots,
-  a host without roots and a read-only token show nothing.
+- **The folder.** The listing carries `cwd` for a writer, whatever the
+  program (a Claude pane's is the checkout it was started in) and
+  wherever the directory lies: under one of the host's preview roots or
+  not, and on a host without roots too (the core's #481; an agent older
+  than 2026-12-08 gave it only under its roots). The tile header shows
+  its last segment in italics after the name, before the status; the
+  name sheet shows the whole path. A read-only token and a read-only
+  pane show nothing.
 - **The name sheet.** A tap on the focused pane's tab, or on the name in
   its header, opens it. It is the phone's tooltip: the program and its
   status (`Claude · fixing the build`), the place with the size and the
@@ -54,8 +56,8 @@ sequenceDiagram
 
 ## How to use it
 
-1. Open a pane. Its header shows the name and, under a preview root,
-   the folder in italics.
+1. Open a pane. Its header shows the name and, where you may type
+   into it, the folder in italics.
 2. Tap its tab once more, or the name in its header. The sheet opens.
 3. Type a name. Enter or `name` saves it; the tab, the header and the
    list now show it, and agents can address the pane as
@@ -80,8 +82,10 @@ sequenceDiagram
   agent check it again. `400 bad_alias`, `403 read_only`, `404
   not_found` and `409 alias_taken` are shown under the field in words,
   never echoed as the hub sent them.
-- `cwd` is a path on the host, sent only to a writer under a preview
-  root. The phone shows the last segment in the header and the path in
+- `cwd` is a path on the host, sent only to a writer, inside the
+  preview roots or not: it says where the writer's own shell stands,
+  which `pwd` typed into the pane would, and opens nothing, since every
+  read still resolves under the roots. The phone shows the last segment in the header and the path in
   the sheet, derives nothing, and never writes it to a log; the listing
   already drops a `cwd` with control characters or over 1024 bytes.
 - Nothing is logged on the phone. The hub and the agent audit the rename

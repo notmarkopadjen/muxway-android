@@ -831,7 +831,7 @@ class E2ETest {
         val (api, _) = setup(preview = root)
         val address = "$HOST/work/0.0"
         core.cdTo("work:0.0", repo)
-        waitFor("cwd listed") { api.panes().single().cwd != null }
+        waitFor("cwd listed") { api.panes().single().cwd?.let { File(it).canonicalPath } == repo.canonicalPath }
         // A reader has no cwd and is refused; so is a writer of a read-only pane.
         val reader = Api(relay.url, core.token(write = null), "muxway-android-e2e")
         assertNull(reader.panes().single().cwd)
@@ -845,15 +845,20 @@ class E2ETest {
         val names = api.dir(address, null)!!.first.entries.map { it.name }
         assertTrue(names.toString(), names.none { it.startsWith("bad") })
         assertFalse(names.toString(), ".git" in names)
-        // Outside the roots there is no cwd and one refusal; without roots the same, and no dir flag.
-        core.cdTo("work:0.0", File(root.parentFile, "elsewhere/repo"))
-        waitFor("cwd gone") { api.panes().first { it.address == address }.cwd == null }
+        // Outside the roots the writer is still told where the shell stands (the core's #481), the
+        // reader is not, and the listing of it is refused; without roots the same, and no dir flag.
+        fun cwd(of: Api) = of.panes().first { it.address == address }.cwd
+        val outside = File(root.parentFile, "elsewhere/repo")
+        core.cdTo("work:0.0", outside)
+        waitFor("cwd outside the roots") { cwd(api)?.let { File(it).canonicalPath } == outside.canonicalPath }
+        assertNull(cwd(reader))
         assertEquals("not_found", assertThrows(ApiException::class.java) { api.dir(address, null) }.code)
         core.stop("agent")
         core.startAgent()
         waitFor("no roots listed") { !api.hosts().single().dir }
         core.cdTo("work:0.0", repo)
-        assertNull(api.panes().first { it.address == address }.cwd)
+        waitFor("cwd without roots") { cwd(api)?.let { File(it).canonicalPath } == repo.canonicalPath }
+        assertNull(cwd(reader))
         assertEquals("not_found", assertThrows(ApiException::class.java) { api.dir(address, null) }.code)
     }
 
@@ -864,8 +869,7 @@ class E2ETest {
         val address = "$HOST/work/0.0"
         assertTrue(api.hosts().single().dir)
         core.cdTo("work:0.0", repo)
-        waitFor("cwd listed") { api.panes().single().cwd != null }
-        assertEquals(repo.canonicalPath, File(api.panes().single().cwd!!).canonicalPath)
+        waitFor("cwd listed") { api.panes().single().cwd?.let { File(it).canonicalPath } == repo.canonicalPath }
         val (listing, etag) = api.dir(address, null)!!
         assertEquals(repo.canonicalPath, File(listing.path).canonicalPath)
         val kinds = listing.entries.associate { it.name to it.kind }
