@@ -71,7 +71,10 @@ class Core(private val logs: File) {
 
     fun start(expose: String? = "--write", allowSessions: Boolean = false, sttUrl: String? = null, allowClose: Boolean = false, inbox: Boolean = false, preview: File? = null): Core {
         val shell = "env -i PATH=/usr/bin:/bin TERM=xterm LANG=C.UTF-8 PS1='$ ' bash --norc --noprofile"
-        tmux("-f", "/dev/null", "new-session", "-d", "-s", "work", "-n", "shell", "-x", "80", "-y", "24", shell)
+        // In a directory of the run's own: the listing names a writer's directory wherever it
+        // lies (the core's #481), so no pane may start in the checkout.
+        val scratch = File(dir, "scratch").also { it.mkdirs() }
+        tmux("-f", "/dev/null", "new-session", "-d", "-s", "work", "-n", "shell", "-x", "80", "-y", "24", "-c", scratch.path, shell)
         // Panes and sessions made later get the same clean shell.
         tmux("set-option", "-g", "default-command", shell)
         tmux("select-pane", "-t", "work:0.0", "-T", "test-pane")

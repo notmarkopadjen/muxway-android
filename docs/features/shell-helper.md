@@ -141,8 +141,9 @@ sequenceDiagram
 - **What an attacker gains.** A stolen write token lists directories
   under the roots. It could already list them by typing `ls` into the
   shell, so the call adds no reach to a writer; a reader has no `cwd`
-  and is refused; without roots nothing is served. `cwd` reaches
-  writers only, is compared and never shown or typed.
+  and is refused; without roots, and for a directory outside them,
+  nothing is served, though the writer is told that directory. `cwd`
+  reaches writers only, is compared and never shown or typed.
 - **A tap types into a shell.** The text is built by the app from a
   name the host listed, never from screen text: a run of the screen is
   a link only where it equals a listed name, so a program in the pane
