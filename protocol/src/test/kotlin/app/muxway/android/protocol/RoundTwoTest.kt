@@ -17,28 +17,80 @@ class RoundTwoTest {
         alias = "", activity = activity, attention = kind?.let { Attention(it, at, "") }, cwd = cwd, later = later, laterAt = laterAt,
     )
 
-    // Projects (#134)
+    // The list's directories (#134, and #151: no groups, every row says its own)
 
     @Test
-    fun panesAreGatheredByExactDirectoryInListingOrderWithTheLooseOnesLast() {
+    fun aWindowIsDrawnOnceWithAllItsPanesWhateverDirectoriesTheyStandIn() {
         val a = pane("alice-laptop/work/0.0", "/home/alice/src/muxway")
         val b = pane("alice-laptop/work/0.1")
         val c = pane("alice-laptop/work/1.0", "/home/alice/src/muxway/web")
-        val d = pane("alice-laptop/side/0.0", "/home/alice/src/muxway/")
-        val groups = Projects.of(listOf(a, b, c, d))
-        assertEquals(listOf("/home/alice/src/muxway", "/home/alice/src/muxway/web", null), groups.map { it.dir })
-        assertEquals(listOf(a, d), groups[0].panes)
-        assertEquals(listOf(b), groups[2].panes)
+        val d = pane("alice-laptop/work/0.2", "/home/alice/src/app")
+        val e = pane("alice-laptop/side/0.0", "/home/alice/src/muxway/")
+        val windows = Projects.windows(listOf(a, b, c, d, e))
+        // The listing's order, never the directory's: the panes of one directory stay in their windows.
+        assertEquals(listOf("work" to 0, "work" to 1, "side" to 0), windows.map { it.session to it.index })
+        assertEquals(listOf(a, b, d), windows[0].panes)
+        assertEquals(listOf(c), windows[1].panes)
+        assertEquals(listOf(e), windows[2].panes)
+        assertEquals(emptyList<Projects.Window>(), Projects.windows(emptyList()))
     }
 
     @Test
-    fun aHeadingIsShortenedWithTheHomeAsATildeAndTheLastSegments() {
+    fun theDirectoriesOfAHostStandInOneColumn() {
+        val panes = listOf(
+            pane("alice-laptop/work/0.0", "/home/alice/src/muxway"),
+            pane("alice-laptop/work/0.1"),
+            pane("alice-laptop/work/0.2", "/home/alice/src/app"),
+        )
+        // As wide as the longest: whole on a wide screen, the last segment on a narrow one.
+        assertEquals("~/src/muxway".length, Projects.column(panes, narrow = false))
+        assertEquals("~/…/muxway".length, Projects.column(panes, narrow = true))
+        assertEquals("~/src/app   ", Projects.cell("/home/alice/src/app", 12, narrow = false))
+        assertEquals("~/…/app   ", Projects.cell("/home/alice/src/app", 10, narrow = true))
+        assertEquals("~/…/muxway", Projects.cell("/home/alice/src/muxway/", 10, narrow = true))
+        // A pane with no directory leaves the cell empty, as wide as the others.
+        assertEquals("          ", Projects.cell(null, 10, narrow = true))
+        assertEquals("          ", Projects.cell("", 10, narrow = true))
+        // Where no pane of a host has one the column is not there: a reader's list.
+        assertEquals(0, Projects.column(listOf(pane("alice-laptop/work/0.0"), pane("alice-laptop/work/0.1")), narrow = true))
+        assertEquals("", Projects.cell(null, 0, narrow = true))
+        assertEquals("", Projects.cell("/home/alice/src/app", 0, narrow = true))
+    }
+
+    @Test
+    fun theColumnHasACapAndALongerDirectoryIsCut() {
+        val long = "/srv/" + "a".repeat(30) + "/" + "b".repeat(30) + "/" + "c".repeat(30)
+        assertEquals(Projects.WIDEST, Projects.column(listOf(pane("alice-laptop/work/0.0", long)), narrow = false))
+        assertEquals(Projects.WIDEST_SHORT, Projects.column(listOf(pane("alice-laptop/work/0.0", long)), narrow = true))
+        val cut = Projects.cell(long, Projects.WIDEST_SHORT, narrow = true)
+        assertEquals("…/" + "c".repeat(11) + "…", cut)
+        assertEquals(Projects.WIDEST_SHORT, cut.length)
+        // Counted in characters, not in UTF-16 units; a cut never splits a pair.
+        val wide = Projects.cell("/srv/" + "😀".repeat(20), 8, narrow = true)
+        assertEquals(8, wide.codePointCount(0, wide.length))
+        assertEquals("…/😀😀😀😀😀…", wide)
+    }
+
+    @Test
+    fun aDirectoryWithALineBreakInItsNameStaysOnItsRow() {
+        val cell = Projects.cell("/srv/a\nb\u001b[31m", 20, narrow = false)
+        assertEquals(20, cell.length)
+        assertEquals("/srv/a?b?[31m", cell.trimEnd())
+        assertTrue(cell.none { it < ' ' })
+    }
+
+    @Test
+    fun aDirectoryIsShortenedWithTheHomeAsATildeAndTheLastSegments() {
         assertEquals("~/src/muxway", Projects.short("/home/alice/src/muxway"))
         assertEquals("~", Projects.short("/home/alice"))
         assertEquals("/srv/www", Projects.short("/srv/www/"))
         assertEquals("~/…/b/c/d", Projects.short("/home/alice/a/b/c/d"))
         assertEquals("…/c/d/e", Projects.short("/opt/a/b/c/d/e"))
         assertEquals("/", Projects.short("/"))
+        // A narrow screen's form: the last segment.
+        assertEquals("~/…/muxway", Projects.short("/home/alice/src/muxway", 1))
+        assertEquals("~/app", Projects.short("/home/alice/app", 1))
+        assertEquals("…/www", Projects.short("/srv/www", 1))
     }
 
     @Test
