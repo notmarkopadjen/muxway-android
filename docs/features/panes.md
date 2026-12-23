@@ -7,15 +7,13 @@ grouped by hub (with more than one) and by host.
 ┌─ muxway · panes ─────── [⚑ 2] [refresh] [settings] ─┐
 ══ home ══════════════════════════════════════════════
 ── alice-laptop ───────────────────────── + session ──
-▌ ~/src/muxway
 ┌────────────────────────────────────────────────────┐
-│▌* work/0.0     Claude · review ✉ 2                  │
-│▌* work/0.1     Codex · fix                          │
+│▌ ~/…/muxway * Claude · review ✉ 2  work/0.0         │
+│▌ ~/…/muxway * Codex · fix          work/0.1         │
 └────────────────────────────────────────────────────┘
+▌ ~/…/app    * build   node   work/0.2  ! permission
 │  + pane
-▌ ~/src/app · * build    node          ! permission
-  ─ no directory ─
-  work/1.0     tail
+│              tail                  work/1.0
 ── bob-desktop ──────────────────────────── offline ──
 ══ work ═══════════════════════════ ! No connection ══
 ┌ ! waiting · 1 ┐ ┌ ⟳ working · 1 ┐ ┌ ☾ sleeping · 2 · … ┐  →
@@ -35,8 +33,8 @@ grouped by hub (with more than one) and by host.
 
 - A row begins with the **directory's mark**, `▌` in the colour of the
   directory the pane runs in, for a pane the listing gives a directory
-  (`cwd`, a writer's on a host with preview roots); a pane without one
-  has no mark and keeps its ink. The colour is worked out from the path
+  (`cwd`, a writer's); a pane without one has a faint `│` in its place
+  and keeps its ink. The colour is worked out from the path
   alone (`protocol/.../Colours.kt`: one trailing `/` removed, FNV-1a
   32 bit over the path's bytes, `hash mod 12` into the twelve names of
   the core's `docs/ui-guideline.md` §1.5, with the paper theme's own
@@ -44,26 +42,41 @@ grouped by hub (with more than one) and by host.
   stored. A colour the owner **pinned** on a directory from another
   client wins (`GET /v1/colours`, read with the listing where the token
   may write, kept in memory, read again on a `colours` event), and a pin
-  of `none` takes the mark away; a hub that answers `404` has no pins.
-- Inside a host the panes are gathered into one **project** per
-  directory (`protocol/.../Projects.kt`): the exact path, never across
-  hosts, in the order the listing gives. A project's heading is the
-  directory shortened (`~` for the home directory a path of the usual
-  shape carries, the last three segments when it is long) after a `▌`,
-  both in its colour; a project of one pane is that row, its heading
-  inline before the write mark, so many directories are not a wall of
-  headings. Panes with no directory come last under `─ no directory ─`;
-  a reader, told no directory, sees no headings at all. The strip is
-  never grouped.
-- A **hold on a heading** (the inline one too) opens the **pick** of
+  of `none` leaves the mark dim and the directory in the row's ink, so
+  the pick can be opened again; a hub that answers `404` has no pins.
+- **The list is not grouped by directory: every row says its own**
+  (the core's `docs/ui-guideline.md` §1.3, decided by the owner on
+  2026-12-22; it was grouped from the second parity round until then).
+  Inside a host the rows stand window by window in the order the listing
+  gives, a window once with all its panes whatever directories they
+  stand in, and there is no directory heading and no `─ no directory ─`
+  group. After its mark a row carries the **directory**
+  (`protocol/.../Projects.kt`), in the directory's colour, shortened:
+  `~` for the home directory a path of the usual shape carries, and on a
+  phone's width the last segment (`~/…/muxway`); a screen 600 dp wide or
+  wider keeps the last three (`~/src/muxway`). The directories of a host
+  stand in **one column**, as wide as its longest and no wider than 14
+  characters (36 on the wide screen), a longer one cut with `…`, so the
+  names line up; a pane with no directory leaves the cell empty, and
+  where no pane of a host has one (a reader's list) the column is not
+  there. Two rows of one directory say the same path in the same colour,
+  which is what ties them together. The whole path is in the [name
+  sheet](pane-names.md) and in the pick. The strip is never grouped
+  either. The phone's list draws no session line and no window row (the
+  tmux tree is the web's) and has no filter; a row's place says its
+  session and window.
+- A **hold on a row's mark and directory** opens the **pick** of
   that directory's colour, where the hub keeps pins and the token may
   write: the twelve names in their hue, *as the path says* (the pin
-  taken away) and *no colour* (`none`), the current one marked. The pick
+  taken away) and *no colour* (`none`), the current one marked. The pin
+  is the directory's and not the row's: every row of that directory
+  takes it. The pick
   writes the map (`PUT /v1/colours`) at the revision last read; `409
   stale` reads it again, applies the pick to what came back and writes
   once more. A refusal is said on the list's status line. A hub that
-  answers `404` offers no pick.
-- A row is then `*` for a pane this token may write, the lens's glyph, the
+  answers `404` offers no pick, and there the hold picks the row as it
+  does anywhere else on it.
+- After the directory a row is `*` for a pane this token may write, the lens's glyph, the
   pane's name (its alias when its owner named it, see [pane
   names](pane-names.md); else its command and what the program says of itself, or an
   AI agent's name with its mark and its status, see [lenses](lenses.md)), its place
@@ -107,8 +120,7 @@ grouped by hub (with more than one) and by host.
   its left and **open N side by side** at its right, which opens them
   together, up to four.
 - Under the panes of a window where one of them is writable, a dim
-  `│  + pane` row, drawn once, under the first project that holds one of
-  the window's panes. On a host that has something to ask (its entry in
+  `│  + pane` row, drawn once, under the window's last pane. On a host that has something to ask (its entry in
   `GET /v1/hosts` lists `home` or `start`, or `cwd` with more than one
   directory to offer) a tap opens the **empty tile** alone, which asks
   where the pane starts and what it begins with (see [the pane
