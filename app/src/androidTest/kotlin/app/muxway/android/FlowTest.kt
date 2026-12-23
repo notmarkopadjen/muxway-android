@@ -684,13 +684,15 @@ class FlowTest {
     fun aProjectsColourIsPickedAndANewPaneAsksWhereItStartsAndTheStripLaysOut() {
         scenario = ActivityScenario.launch(MainActivity::class.java)
         await("work/0.0")
-        // A project of one pane is its row, the heading inline; a hold on the heading opens the
-        // pick of its colour, and a pick moves the mark.
-        rule.waitUntil(15_000) { rule.onAllNodesWithTag("heading-inline").fetchSemanticsNodes().isNotEmpty() }
-        rule.onAllNodesWithTag("heading-inline").onFirst().performTouchInput { longClick() }
+        // The list has no directory headings: every row says its own directory after its mark. A
+        // hold on a row's mark and directory opens the pick of its colour, and a pick moves the mark.
+        rule.waitUntil(15_000) { rule.onAllNodesWithTag("row-dir").fetchSemanticsNodes().isNotEmpty() }
+        rule.onAllNodesWithTag("row-path", useUnmergedTree = true).onFirst().assertExists()
+        rule.onAllNodesWithTag("no-directory").assertCountEquals(0)
+        rule.onAllNodesWithTag("row-dir").onFirst().performTouchInput { longClick() }
         rule.onNodeWithTag("pick:mint").performClick()
         rule.waitUntil(15_000) { rule.onAllNodesWithTag("dir:mint").fetchSemanticsNodes().isNotEmpty() }
-        shot("project-pinned")
+        shot("directory-pinned")
         // `+ pane` opens the empty tile alone: here first, home last; a pick makes the pane there.
         rule.onNodeWithText("│  + pane").performClick()
         rule.onNodeWithTag("empty-tile").assertExists()
@@ -705,7 +707,7 @@ class FlowTest {
         // The colour goes back to what the path says.
         Espresso.pressBack()
         await("work/0.0")
-        rule.onAllNodesWithTag("heading-inline").onFirst().performTouchInput { longClick() }
+        rule.onAllNodesWithTag("row-dir").onFirst().performTouchInput { longClick() }
         rule.onNodeWithTag("pick:path").performClick()
         rule.waitUntil(15_000) { rule.onAllNodesWithTag("dir:mint").fetchSemanticsNodes().isEmpty() }
     }
